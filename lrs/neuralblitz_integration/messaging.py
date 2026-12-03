@@ -7,7 +7,7 @@ message routing, and best-effort in-process delivery with error accounting.
 
 import asyncio
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Dict, Any, Optional, List, Callable, Set
 from dataclasses import dataclass, field
@@ -89,8 +89,12 @@ class Message:
         """Check if message has expired based on TTL."""
         if self.ttl is None:
             return False
-        elapsed = (datetime.utcnow() - self.timestamp).total_seconds()
-        return elapsed > self.ttl
+        timestamp = self.timestamp
+        # Legacy naive timestamps represent UTC; preserve wire compatibility.
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(tzinfo=timezone.utc)
+        elapsed = (datetime.now(timezone.utc) - timestamp).total_seconds()
+        return elapsed >= self.ttl
 
     def can_retry(self) -> bool:
         """Check if message can be retried."""

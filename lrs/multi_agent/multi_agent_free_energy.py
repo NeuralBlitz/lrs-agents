@@ -6,6 +6,7 @@ Extends single-agent G to include social uncertainty.
 
 from typing import List, Dict, Any
 import numpy as np
+import math
 
 from lrs.core.free_energy import calculate_epistemic_value, calculate_pragmatic_value
 from lrs.core.lens import ToolLens
@@ -124,6 +125,8 @@ def should_communicate_based_on_G(
         >>> print(should_comm)
         True
     """
+    if not all(math.isfinite(x) for x in (G_communicate, G_no_communicate, precision)) or not 0 <= precision <= 1:
+        raise ValueError("energies must be finite and precision in [0, 1]")
     # Deterministic: choose lower G
     if precision > 0.9:
         return G_communicate < G_no_communicate
@@ -131,8 +134,9 @@ def should_communicate_based_on_G(
     # Stochastic: softmax selection
     temp = 1.0 / (precision + 0.1)
 
-    prob_communicate = np.exp(-G_communicate / temp)
-    prob_no_communicate = np.exp(-G_no_communicate / temp)
+    minimum = min(G_communicate, G_no_communicate)
+    prob_communicate = math.exp(-(G_communicate - minimum) / temp)
+    prob_no_communicate = math.exp(-(G_no_communicate - minimum) / temp)
 
     total = prob_communicate + prob_no_communicate
     prob_communicate /= total

@@ -36,6 +36,9 @@ def create_bridge_application(
     if config.environment.lower() == "production" and not config.security.enable_auth:
         raise ValueError("Production Integration Bridge requires authentication")
 
+    if config.security.enable_mtls:
+        raise ValueError("mTLS requires a verified transport identity adapter; not supported yet")
+
     websocket_bridge = WebSocketBridge(config)
     analytics_manager = AnalyticsManager(config)
     state_synchronizer = StateSynchronizer(config)

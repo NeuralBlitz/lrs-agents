@@ -64,8 +64,8 @@ class ToolRegistry:
         """
         self.tools[tool.name] = tool
 
-        if alternatives:
-            self.alternatives[tool.name] = alternatives
+        if alternatives is not None:
+            self.alternatives[tool.name] = list(alternatives)
 
         # Initialize statistics
         if tool.name not in self.statistics:
@@ -105,7 +105,7 @@ class ToolRegistry:
             ...     alt_tool = registry.get_tool(alt_name)
             ...     result = alt_tool.get(state)
         """
-        return self.alternatives.get(tool_name, [])
+        return list(self.alternatives.get(tool_name, []))
 
     def discover_compatible_tools(
         self, input_schema: Dict[str, Any], output_schema: Dict[str, Any]
@@ -227,7 +227,8 @@ class ToolRegistry:
         Returns:
             Statistics dict or None
         """
-        return self.statistics.get(tool_name)
+        stats = self.statistics.get(tool_name)
+        return dict(stats) if stats is not None else None
 
     def list_tools(self) -> List[str]:
         """List all registered tool names"""

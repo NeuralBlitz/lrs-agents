@@ -112,6 +112,9 @@ class DatabaseConfig(BaseModel):
     agent_state_path: Optional[str] = Field(
         None, description="Opt-in persistent local SQLite agent registry file"
     )
+    execution_state_path: Optional[str] = Field(
+        None, description="Opt-in persistent single-owner execution ledger"
+    )
     url: str = "postgresql://localhost/integration_bridge"
     pool_size: int = 10
     max_overflow: int = 20

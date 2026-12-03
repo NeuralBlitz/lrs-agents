@@ -37,6 +37,7 @@ class ToolExecutionStatus(str, Enum):
     COMPLETED = "completed"
     FAILED = "failed"
     TIMEOUT = "timeout"
+    UNKNOWN = "unknown"
 
 
 class PrecisionData(BaseModel):

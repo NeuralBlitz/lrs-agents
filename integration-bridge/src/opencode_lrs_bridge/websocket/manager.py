@@ -13,7 +13,7 @@ import structlog
 
 from ..config.settings import IntegrationBridgeConfig
 from ..models.schemas import WebSocketMessage, EventData, AgentState
-from ..auth.middleware import AuthenticationMiddleware
+from ..auth.middleware import AuthenticationError, AuthenticationMiddleware, AuthorizationError
 
 logger = structlog.get_logger(__name__)
 
@@ -346,19 +346,26 @@ class WebSocketBridge:
         self, websocket: WebSocket, connection_id: str, token: Optional[str] = None
     ):
         """Handle incoming WebSocket connection."""
+        connected = False
         try:
-            # Authenticate connection
+            if self.config.security.enable_mtls:
+                raise AuthenticationError("Verified mTLS identity is unavailable")
             if token:
                 user_info = await self._authenticate_websocket(token)
+            elif (
+                self.config.security.enable_auth
+                or self.config.environment.lower() == "production"
+            ):
+                raise AuthenticationError("Authentication required")
             else:
-                # For now, allow unauthenticated connections in development
                 user_info = {"user_id": "anonymous", "permissions": ["read_state"]}
 
-            # Establish connection
-            success = await self.connection_manager.connect(
+            # This connection receives state/events, so require read permission.
+            self.auth_middleware.authorize_action(user_info, "read_state")
+            connected = await self.connection_manager.connect(
                 websocket, connection_id, user_info
             )
-            if not success:
+            if not connected:
                 return
 
             # Listen for messages
@@ -366,13 +373,22 @@ class WebSocketBridge:
                 try:
                     message = await websocket.receive_text()
                     message_data = json.loads(message)
+                    if not isinstance(message_data, dict):
+                        raise ValueError("WebSocket message must be an object")
+                    if message_data.get("type") == "execute_tool":
+                        self.auth_middleware.authorize_action(user_info, "execute_tools")
                     await self.event_processor.process_message(
                         connection_id, message_data
                     )
 
                 except WebSocketDisconnect:
                     break
-                except json.JSONDecodeError:
+                except AuthorizationError:
+                    await self.connection_manager.send_message(
+                        connection_id,
+                        {"type": "error", "data": {"error": "Insufficient permissions"}},
+                    )
+                except (json.JSONDecodeError, ValueError):
                     await self.connection_manager.send_message(
                         connection_id,
                         {"type": "error", "data": {"error": "Invalid JSON format"}},
@@ -382,21 +398,17 @@ class WebSocketBridge:
 
         except WebSocketDisconnect:
             pass
+        except (AuthenticationError, AuthorizationError):
+            await websocket.close(code=1008)
         except Exception as e:
             logger.error("WebSocket connection error", error=str(e))
         finally:
-            await self.connection_manager.disconnect(connection_id)
+            if connected:
+                await self.connection_manager.disconnect(connection_id)
 
     async def _authenticate_websocket(self, token: str) -> Dict[str, Any]:
-        """Authenticate WebSocket connection using JWT token."""
-        try:
-            # This would use the token manager to validate JWT
-            return {
-                "user_id": "authenticated_user",
-                "permissions": ["read_state", "write_state"],
-            }
-        except Exception:
-            raise Exception("Authentication failed")
+        """Use the same verified access-token contract as the HTTP API."""
+        return await self.auth_middleware._authenticate_jwt(token)
 
     async def connect_to_lrs_websocket(self):
         """Connect to LRS-Agents WebSocket endpoints."""

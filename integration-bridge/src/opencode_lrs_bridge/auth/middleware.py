@@ -7,7 +7,10 @@ import ssl
 import hashlib
 import hmac
 from typing import Optional, Dict, Any, List
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 from fastapi import HTTPException, Security, status, Depends, Request
@@ -42,43 +45,87 @@ class TokenManager:
         self.access_token_expire_minutes = 30
         self.refresh_token_expire_days = 7
 
+    def _verification_key(self) -> rsa.RSAPublicKey:
+        """Require a trusted RSA public key and explicit issuer/audience."""
+        security = self.config.security
+        if (
+            self.algorithm != "RS256"
+            or not security.jwt_public_key
+            or not security.jwt_issuer
+            or not security.jwt_audience
+        ):
+            raise AuthenticationError("JWT verification is not configured")
+        try:
+            key = serialization.load_pem_public_key(
+                security.jwt_public_key.encode("utf-8")
+            )
+        except (ValueError, TypeError, UnsupportedAlgorithm) as exc:
+            raise AuthenticationError("Invalid JWT verification key") from exc
+        if not isinstance(key, rsa.RSAPublicKey) or key.key_size < 2048:
+            raise AuthenticationError("JWT verification requires an RSA key of at least 2048 bits")
+        return key
+
+    def _sign_token(
+        self, data: Dict[str, Any], token_type: str, lifetime: timedelta
+    ) -> str:
+        """Sign only with an explicitly configured, matching RSA private key."""
+        public_key = self._verification_key()
+        security = self.config.security
+        if not security.jwt_private_key:
+            raise AuthenticationError("JWT signing is not configured")
+        try:
+            private_key = serialization.load_pem_private_key(
+                security.jwt_private_key.encode("utf-8"), password=None
+            )
+        except (ValueError, TypeError, UnsupportedAlgorithm) as exc:
+            raise AuthenticationError("Invalid JWT signing key") from exc
+        if (
+            not isinstance(private_key, rsa.RSAPrivateKey)
+            or private_key.public_key().public_numbers() != public_key.public_numbers()
+        ):
+            raise AuthenticationError("JWT signing key does not match verification key")
+        claims = dict(data)
+        claims.update({
+            "iss": security.jwt_issuer,
+            "aud": security.jwt_audience,
+            "exp": datetime.now(timezone.utc) + lifetime,
+            "type": token_type,
+        })
+        return jwt.encode(claims, security.jwt_private_key, algorithm="RS256")
+
     def create_access_token(
         self, data: Dict[str, Any], expires_delta: Optional[timedelta] = None
     ) -> str:
-        """Create JWT access token."""
-        to_encode = data.copy()
-        if expires_delta:
-            expire = datetime.utcnow() + expires_delta
-        else:
-            expire = datetime.utcnow() + timedelta(
-                minutes=self.access_token_expire_minutes
-            )
-
-        to_encode.update({"exp": expire, "type": "access"})
-        return jwt.encode(to_encode, self._get_secret_key(), algorithm=self.algorithm)
+        """Create an access token using configured signing material."""
+        lifetime = (
+            expires_delta if expires_delta is not None
+            else timedelta(minutes=self.access_token_expire_minutes)
+        )
+        return self._sign_token(data, "access", lifetime)
 
     def create_refresh_token(self, data: Dict[str, Any]) -> str:
-        """Create JWT refresh token."""
-        to_encode = data.copy()
-        expire = datetime.utcnow() + timedelta(days=self.refresh_token_expire_days)
-        to_encode.update({"exp": expire, "type": "refresh"})
-        return jwt.encode(to_encode, self._get_secret_key(), algorithm=self.algorithm)
+        """Create a refresh token using configured signing material."""
+        return self._sign_token(
+            data, "refresh", timedelta(days=self.refresh_token_expire_days)
+        )
 
     def verify_token(self, token: str) -> Dict[str, Any]:
-        """Verify JWT token and return payload."""
+        """Verify signature, expiry, issuer and audience using only the trusted public key."""
+        self._verification_key()
+        security = self.config.security
         try:
             payload = jwt.decode(
-                token, self._get_secret_key(), algorithms=[self.algorithm]
+                token, security.jwt_public_key, algorithms=["RS256"],
+                issuer=security.jwt_issuer, audience=security.jwt_audience,
+                options={"require_exp": True, "require_iss": True, "require_aud": True},
             )
-            return payload
-        except JWTError as e:
-            logger.error("Token verification failed", error=str(e))
-            raise AuthenticationError("Invalid token")
-
-    def _get_secret_key(self) -> str:
-        """Get JWT secret key."""
-        # In production, this should be loaded from secure storage
-        return self.config.security.oauth_client_secret
+        except (JWTError, ValueError, TypeError) as exc:
+            logger.warning("JWT verification failed")
+            raise AuthenticationError("Invalid token") from exc
+        expiry = payload.get("exp")
+        if not isinstance(expiry, int) or isinstance(expiry, bool):
+            raise AuthenticationError("Invalid token expiry")
+        return payload
 
 
 class OAuth2Client:
@@ -160,13 +207,13 @@ class PermissionManager:
 
     def get_agent_permissions(self, agent_id: str, user_id: str) -> List[str]:
         """Get permissions for a specific agent."""
-        # In production, this would query a database
-        return ["read_state", "write_state", "execute_tools"]
+        # No trusted per-agent policy store is wired yet. Never invent grants.
+        return []
 
     def get_user_permissions(self, user_id: str) -> List[str]:
         """Get permissions for a specific user."""
-        # In production, this would query a database
-        return ["read_state", "write_state", "execute_tools"]
+        # No trusted user policy store is wired yet.
+        return []
 
 
 class MTLSValidator:
@@ -181,18 +228,10 @@ class MTLSValidator:
         if not self.enabled:
             return True
 
-        client_cert = request.client.ssl
-
-        if not client_cert:
-            raise AuthenticationError("Client certificate required")
-
-        # Validate certificate against CA
-        return self._validate_cert_chain(client_cert)
-
-    def _validate_cert_chain(self, cert: Any) -> bool:
-        """Validate certificate chain against trusted CA."""
-        # Implementation would validate certificate against CA
-        return True
+        # Standard ASGI requests do not supply a verified peer certificate.
+        # Until a trusted transport identity adapter exists, deny rather than
+        # trusting client-provided headers or a simulated certificate check.
+        raise AuthenticationError("Verified mTLS identity is unavailable")
 
 
 class AuthenticationMiddleware:
@@ -212,6 +251,8 @@ class AuthenticationMiddleware:
         self.mtls_validator.validate_client_certificate(request)
 
         if not self.config.security.enable_auth:
+            if self.config.environment.lower() == "production":
+                raise AuthenticationError("Production requires authentication")
             return {"user_id": "anonymous", "permissions": ["system_admin"]}
 
         # Resolve the bearer token explicitly because this method is invoked
@@ -230,22 +271,19 @@ class AuthenticationMiddleware:
         raise AuthenticationError("No valid authentication provided")
 
     async def _authenticate_jwt(self, token: str) -> Dict[str, Any]:
-        """Authenticate using JWT token."""
-        try:
-            payload = self.token_manager.verify_token(token)
-
-            if payload.get("type") != "access":
-                raise AuthenticationError("Invalid token type")
-
-            # Check if token is expired
-            exp = payload.get("exp")
-            if exp and datetime.fromtimestamp(exp) < datetime.utcnow():
-                raise AuthenticationError("Token expired")
-
-            return payload
-
-        except JWTError:
-            raise AuthenticationError("Invalid JWT token")
+        """Authenticate an access token and validate identity/permission claims."""
+        payload = self.token_manager.verify_token(token)
+        if payload.get("type") != "access":
+            raise AuthenticationError("Invalid token type")
+        user_id = payload.get("user_id")
+        permissions = payload.get("permissions")
+        if (
+            not isinstance(user_id, str) or not user_id.strip()
+            or not isinstance(permissions, list)
+            or not all(isinstance(permission, str) and permission for permission in permissions)
+        ):
+            raise AuthenticationError("Invalid token identity or permissions")
+        return payload
 
     async def _authenticate_api_key(self, api_key: str) -> Dict[str, Any]:
         """Authenticate using API key."""

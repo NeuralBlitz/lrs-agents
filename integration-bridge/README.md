@@ -144,6 +144,32 @@ is not a Pydantic nested-settings override. The container's mTLS startup
 switch is a separate setting and must be reviewed with its TLS termination
 configuration before enabling production mTLS.
 
+### Verified JWT access tokens
+
+JWT verification is opt-in: configure `SECURITY__JWT_PUBLIC_KEY` (an RSA PEM
+public key of at least 2048 bits), `SECURITY__JWT_ISSUER` and
+`SECURITY__JWT_AUDIENCE`. Only RS256 is supported. Access tokens must carry a
+valid signature, integer `exp`, matching `iss` and `aud`, `type: access`,
+a nonempty `user_id`, and an array of permission strings. OAuth client
+credentials are never used as JWT keys. Optional local signing requires a
+matching `SECURITY__JWT_PRIVATE_KEY`; do not provision it for verification-only
+deployments. Unconfigured or invalid JWTs are rejected; explicit API-key
+authentication remains available. Existing clients must migrate to this
+contract. These checks are not a JWKS discovery or rotation implementation.
+
+WebSocket connection handling requires a verified access token with
+`read_state` whenever authentication is enabled or the environment is
+production. Tool messages additionally require `execute_tools`. Anonymous
+read-only access is restricted to explicitly authentication-disabled
+non-production configurations. Per-agent grants are denied unless backed by
+a real policy store; existing global scopes remain global.
+
+**mTLS limitation:** the application rejects startup when
+`SECURITY__ENABLE_MTLS=true` because no verified transport identity adapter
+has been implemented. TLS certificate configuration alone is not application
+identity verification. Do not deploy this bridge as an mTLS-authenticated
+service until issue #106 is resolved.
+
 ## API Usage
 
 ### Authentication

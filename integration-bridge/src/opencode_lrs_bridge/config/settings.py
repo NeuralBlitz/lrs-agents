@@ -20,8 +20,13 @@ class SecurityConfig(BaseModel):
     )
     jwt_algorithm: str = Field("RS256", description="JWT algorithm")
     jwt_public_key: Optional[str] = Field(
-        "test_public_key", description="JWT public key (must be set via environment)"
+        None, description="Trusted RS256 verification public key in PEM format"
     )
+    jwt_private_key: Optional[str] = Field(
+        None, repr=False, description="Optional distinct RSA signing private key in PEM format"
+    )
+    jwt_issuer: Optional[str] = Field(None, description="Expected JWT issuer")
+    jwt_audience: Optional[str] = Field(None, description="Expected JWT audience")
     api_key_sha256: Optional[str] = Field(
         None,
         pattern=r"^[0-9a-fA-F]{64}$",

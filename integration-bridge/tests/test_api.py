@@ -316,24 +316,22 @@ class TestAPIAuthentication(IntegrationTestCase):
 
         assert response.status_code == 401
 
-    @patch("opencode_lrs_bridge.auth.middleware.TokenManager")
-    def test_valid_authorization(self, mock_token_manager):
-        """Test valid authorization."""
-        # Setup mock
-        mock_token_manager.return_value.verify_token.return_value = {
-            "user_id": "test_user_001",
-            "permissions": ["read_state"],
-        }
-
-        # Enable auth
+    def test_valid_authorization(self):
+        """An authenticated access identity receives its authorized read scope."""
         self.config.security.enable_auth = True
-
-        response = self.client.get(
-            "/agents", headers={"Authorization": "Bearer valid_token"}
-        )
-
-        # Should work with valid token
-        assert response.status_code in [200, 401]
+        with patch.object(
+            self.bridge_api.auth_middleware.token_manager,
+            "verify_token",
+            return_value={
+                "user_id": "test_user_001",
+                "permissions": ["read_state"],
+                "type": "access",
+            },
+        ):
+            response = self.client.get(
+                "/agents", headers={"Authorization": "Bearer test-token"}
+            )
+        assert response.status_code == 200
 
 
 class TestAPIErrorHandling(IntegrationTestCase):

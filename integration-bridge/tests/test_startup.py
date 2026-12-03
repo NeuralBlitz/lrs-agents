@@ -61,3 +61,11 @@ def test_production_rejects_disabled_authentication(test_config):
 
     with pytest.raises(ValueError, match="requires authentication"):
         create_bridge_application(test_config)
+
+
+def test_startup_rejects_unimplemented_mtls_identity(test_config):
+    """Do not advertise application mTLS when verified peer identity is unavailable."""
+    test_config.security.enable_mtls = True
+
+    with pytest.raises(ValueError, match="verified transport identity"):
+        create_bridge_application(test_config)

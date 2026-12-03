@@ -10,6 +10,10 @@ SecurityMiddleware now fails closed on unexpected validation errors, uses the AS
 
 ## Integration limits
 
-This change hardens the rate-limiting component; it does not wire it into every HTTP or WebSocket request path, configure a production Redis client, or implement certificate identity. Production enforcement, HTTP 429/503 mapping, WebSocket quotas, and end-to-end ingress trust validation remain separate integration work.
+HTTP admission is enforced before route handlers and authentication, using the server-provided peer IP. All HTTP paths except /health consume the same peer budget. Rejected quota requests return 429 with Retry-After; backend failures or local capacity exhaustion return 503. Admitted responses expose remaining quota. The /health endpoint is liveness only, not proof of Redis or upstream availability.
+
+RATE_LIMIT__BACKEND=auto selects Redis in production and a local budget elsewhere. RATE_LIMIT__BACKEND=redis selects Redis explicitly (including development); production rejects local mode. REDIS__URL supplies the connection URL. The application owns and closes its Redis client at shutdown; injected clients remain caller-owned. Configure server/proxy trust explicitly: shared NAT or proxy IPs share a budget. Do not expose the bridge directly without an ingress policy. No automatic fallback to local quotas is permitted during a Redis outage.
+
+Agent creation requires manage_agents, and system information requires read_state. The separate WebSocket quotas, certificate identity, authenticated-user budgets, burst-size semantics, ingress deployment configuration and readiness probes are still unfinished. The legacy Compose environment names are not migrated by this patch.
 
 The Integration Bridge CI job provisions Redis 7 and runs a cross-client concurrency regression test. Local runs without BRIDGE_TEST_REDIS_URL skip only that Redis integration test.

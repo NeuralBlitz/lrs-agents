@@ -2,7 +2,7 @@
 Configuration management for opencode ↔ LRS-Agents integration bridge.
 """
 
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, Literal
 from pydantic import BaseModel, Field, validator
 from pydantic_settings import BaseSettings
 
@@ -39,7 +39,8 @@ class SecurityConfig(BaseModel):
 class RateLimitConfig(BaseModel):
     """Rate limiting configuration."""
 
-    requests_per_minute: int = 1000
+    backend: Literal["auto", "local", "redis"] = "auto"
+    requests_per_minute: int = Field(1000, gt=0)
     websocket_connections: int = 100
     burst_size: int = 100
 

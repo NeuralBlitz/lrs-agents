@@ -242,7 +242,7 @@ Total pragmatic value:
 Example
 ^^^^^^^
 
-.. code-block:: python
+.. code-block:: text
 
    # Policy: [tool_a, tool_b]
    # tool_a: 80% success
@@ -359,7 +359,7 @@ Example
 
 Three policies with G values:
 
-.. code-block:: python
+.. code-block:: text
 
    G_values = [-9.05, -7.2, -5.1]  # Lower is better
 

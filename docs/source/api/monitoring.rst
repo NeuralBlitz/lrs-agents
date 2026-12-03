@@ -43,38 +43,47 @@ Classes
    **Methods:**
 
    .. automethod:: track_state
+      :no-index:
       
       Track current agent state.
 
    .. automethod:: get_precision_trajectory
+      :no-index:
       
       Get precision history for a specific level.
 
    .. automethod:: get_all_precision_trajectories
+      :no-index:
       
       Get precision histories for all levels.
 
    .. automethod:: get_prediction_errors
+      :no-index:
       
       Get recent prediction errors.
 
    .. automethod:: get_adaptation_events
+      :no-index:
       
       Get timeline of adaptation events.
 
    .. automethod:: get_tool_usage_stats
+      :no-index:
       
       Get tool usage statistics and reliability.
 
    .. automethod:: get_summary
+      :no-index:
       
       Get summary statistics.
 
    .. automethod:: export_history
+      :no-index:
       
       Export history to JSON file.
 
    .. automethod:: clear
+      :no-index:
       
       Clear all tracked history.
 
@@ -140,26 +149,32 @@ Classes
    **Methods:**
 
    .. automethod:: log_precision_update
+      :no-index:
       
       Log precision parameter update.
 
    .. automethod:: log_policy_selection
+      :no-index:
       
       Log policy selection and G values.
 
    .. automethod:: log_tool_execution
+      :no-index:
       
       Log tool execution result.
 
    .. automethod:: log_adaptation_event
+      :no-index:
       
       Log adaptation trigger and response.
 
    .. automethod:: log_performance_metrics
+      :no-index:
       
       Log aggregate performance metrics.
 
    .. automethod:: log_error
+      :no-index:
       
       Log error or exception.
 

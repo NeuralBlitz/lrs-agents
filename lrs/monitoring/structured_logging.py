@@ -6,7 +6,7 @@ Provides JSON-formatted logs for production monitoring and analysis.
 
 import logging
 import json
-import time
+from uuid import uuid4
 from typing import Dict, Any, Optional
 from datetime import datetime
 from pathlib import Path
@@ -60,7 +60,7 @@ class LRSLogger:
             level: Logging level
         """
         self.agent_id = agent_id
-        self.session_id = f"{agent_id}_{int(time.time())}"
+        self.session_id = f"{agent_id}_{uuid4().hex}"
         
         # Create logger
         self.logger = logging.getLogger(f"lrs.{agent_id}")
@@ -76,7 +76,7 @@ class LRSLogger:
         # JSON file handler
         if log_file:
             Path(log_file).parent.mkdir(parents=True, exist_ok=True)
-            file_handler = logging.FileHandler(log_file)
+            file_handler = logging.FileHandler(log_file, encoding="utf-8")
             file_handler.setFormatter(logging.Formatter('%(message)s'))
             self.logger.addHandler(file_handler)
         

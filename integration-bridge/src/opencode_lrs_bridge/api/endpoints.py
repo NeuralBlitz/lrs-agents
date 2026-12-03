@@ -5,13 +5,14 @@ REST API endpoints for opencode ↔ LRS-Agents integration.
 import asyncio
 import math
 import time
+from uuid import uuid4
 from typing import List, Optional, Dict, Any
-from fastapi import FastAPI, HTTPException, Depends, Query, BackgroundTasks, Request
+from fastapi import FastAPI, HTTPException, Depends, Query, BackgroundTasks, Request, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse, JSONResponse
 import httpx
 import structlog
-from datetime import datetime
+from datetime import datetime, timezone
 
 from ..config.settings import IntegrationBridgeConfig
 from ..models.schemas import (
@@ -42,6 +43,11 @@ from redis.asyncio import Redis
 from ..auth.security import RateLimiter
 from ..utils.agent_store import (
     SQLiteAgentStore, StateStoreUnavailable, AgentAlreadyExists, AgentNotFound,
+)
+
+from ..utils.execution_store import (
+    SQLiteExecutionStore, ExecutionStoreUnavailable, ExecutionNotFound,
+    IdempotencyConflict, InvalidExecutionTransition,
 )
 
 logger = structlog.get_logger(__name__)
@@ -318,10 +324,35 @@ class ToolExecutor:
         self.lrs_base_url = config.lrs.base_url
         self.opencode_base_url = config.opencode.base_url
         self.executions: Dict[str, ToolExecutionResult] = {}
+        self.store = (
+            SQLiteExecutionStore(config.database.execution_state_path)
+            if config.database.execution_state_path is not None else None
+        )
+        self.tasks = set()
+        self.accepting = True
 
-    async def execute_tool(self, request: ToolExecutionRequest) -> ToolExecutionResult:
-        """Execute tool on appropriate system."""
-        execution_id = f"exec_{datetime.utcnow().timestamp()}"
+    async def execute_tool(
+        self, request: ToolExecutionRequest, principal: str = "internal",
+        idempotency_key: Optional[str] = None,
+    ) -> ToolExecutionResult:
+        """Persist admission before scheduling; never automatically replay it."""
+        if not self.accepting:
+            raise HTTPException(status_code=503, detail="Execution service is shutting down")
+        if self.store is not None:
+            if idempotency_key is not None and not 1 <= len(idempotency_key) <= 128:
+                raise HTTPException(status_code=400, detail="Invalid Idempotency-Key length")
+            try:
+                record, created = await self.store.submit(request, principal, idempotency_key)
+            except ValueError:
+                raise HTTPException(status_code=422, detail="Invalid execution request")
+            if created:
+                task = asyncio.create_task(self._execute_durable(record.model_copy(deep=True), request), name=record.execution_id)
+                self.tasks.add(task)
+                task.add_done_callback(self._task_done)
+            return record
+        if idempotency_key is not None:
+            raise HTTPException(status_code=400, detail="Idempotency requires durable execution storage")
+        execution_id = "exec_" + uuid4().hex
 
         result = ToolExecutionResult(
             execution_id=execution_id,
@@ -332,10 +363,79 @@ class ToolExecutor:
 
         self.executions[execution_id] = result
 
-        # Execute tool in background
-        asyncio.create_task(self._execute_tool_background(execution_id, request))
-
+        task = asyncio.create_task(self._execute_tool_background(execution_id, request), name=execution_id)
+        self.tasks.add(task)
+        task.add_done_callback(self._task_done)
         return result
+
+    def _task_done(self, task):
+        self.tasks.discard(task)
+        if not task.cancelled() and task.exception() is not None:
+            logger.error("Background execution task failed", execution_id=task.get_name(), error_type=type(task.exception()).__name__)
+
+    async def shutdown(self):
+        self.accepting = False
+        tasks = list(self.tasks)
+        if tasks:
+            _, pending = await asyncio.wait(tasks, timeout=5.0)
+            for task in pending:
+                task.cancel()
+            await asyncio.gather(*pending, return_exceptions=True)
+        if self.store is not None:
+            await self.store.close()
+
+    async def _execute_durable(self, record: ToolExecutionResult, request: ToolExecutionRequest):
+        started = time.monotonic()
+        record.status = ToolExecutionStatus.RUNNING
+        record.timestamp = datetime.now(timezone.utc)
+        # If admission or this transition fails, no external request is made.
+        await self.store.transition(record, ToolExecutionStatus.PENDING)
+        try:
+            # Choose one destination. An ambiguous POST must not trigger a
+            # second external action on another backend.
+            base = (
+                self.opencode_base_url
+                if request.agent_id and request.agent_id.startswith("opencode_")
+                else self.lrs_base_url
+            )
+            async with httpx.AsyncClient(timeout=request.timeout) as client:
+                response = await client.post(
+                    f"{base}/api/v1/tools/execute",
+                    json={
+                        "tool_name": request.tool_name,
+                        "parameters": request.parameters,
+                        "context": request.context,
+                    },
+                )
+                response.raise_for_status()
+                data = response.json()
+                if not isinstance(data, dict):
+                    raise ValueError("Expected an upstream JSON object")
+                candidate = ToolExecutionResult.model_validate({
+                    **record.model_dump(),
+                    "result": data.get("result"),
+                    "prediction_error": data.get("prediction_error"),
+                    "status": ToolExecutionStatus.COMPLETED,
+                })
+                if candidate.prediction_error is not None and not math.isfinite(candidate.prediction_error):
+                    raise ValueError("Non-finite prediction error")
+                record = candidate
+        except asyncio.CancelledError:
+            record.status = ToolExecutionStatus.UNKNOWN
+            record.error = "Execution interrupted; external outcome not confirmed"
+            raise
+        except Exception:
+            record.status = ToolExecutionStatus.UNKNOWN
+            record.error = "External outcome not confirmed"
+        finally:
+            record.execution_time = time.monotonic() - started
+            record.timestamp = datetime.now(timezone.utc)
+            await self.store.transition(record, ToolExecutionStatus.RUNNING)
+
+    async def count_executions(self) -> int:
+        if self.store is not None:
+            return await self.store.count()
+        return len(self.executions)
 
     async def _execute_tool_background(
         self, execution_id: str, request: ToolExecutionRequest
@@ -420,6 +520,8 @@ class ToolExecutor:
 
     async def get_execution_result(self, execution_id: str) -> ToolExecutionResult:
         """Get tool execution result."""
+        if self.store is not None:
+            return await self.store.get(execution_id)
         if execution_id not in self.executions:
             raise HTTPException(status_code=404, detail="Execution not found")
 
@@ -511,11 +613,33 @@ class IntegrationBridgeAPI:
         self.app.state.auth_middleware = self.auth_middleware
         self.agent_manager = AgentManager(config)
         self.tool_executor = ToolExecutor(config)
+        self.app.state.execution_store = self.tool_executor.store
+        @self.app.on_event("shutdown")
+        async def stop_tool_executor():
+            await self.tool_executor.shutdown()
+
+        @self.app.exception_handler(ExecutionStoreUnavailable)
+        async def handle_execution_storage_error(request: Request, exc: ExecutionStoreUnavailable):
+            return JSONResponse(status_code=503, content={"detail": "Execution storage unavailable"})
+
+        @self.app.exception_handler(ExecutionNotFound)
+        async def handle_missing_execution(request: Request, exc: ExecutionNotFound):
+            return JSONResponse(status_code=404, content={"detail": "Execution not found"})
+
+        @self.app.exception_handler(IdempotencyConflict)
+        async def handle_idempotency_conflict(request: Request, exc: IdempotencyConflict):
+            return JSONResponse(status_code=409, content={"detail": "Idempotency key reused for a different request"})
+
         self.app.state.agent_store = self.agent_manager.store
         if self.agent_manager.store is not None:
             @self.app.on_event("startup")
             async def initialize_agent_store():
                 await self.agent_manager.store.initialize()
+
+        if self.tool_executor.store is not None:
+            @self.app.on_event("startup")
+            async def initialize_execution_store():
+                await self.tool_executor.store.initialize()
 
         @self.app.exception_handler(StateStoreUnavailable)
         async def handle_storage_error(request: Request, exc: StateStoreUnavailable):
@@ -588,6 +712,17 @@ class IntegrationBridgeAPI:
                 checks["agent_storage"] = "sqlite" if storage_ready else "unavailable"
                 ready = ready and storage_ready
 
+            ledger = self.tool_executor.store
+            if ledger is None:
+                checks["execution_storage"] = "volatile"
+            else:
+                try:
+                    ledger_ready = await asyncio.wait_for(ledger.ready(), timeout=5.0)
+                except Exception:
+                    ledger_ready = False
+                checks["execution_storage"] = "sqlite" if ledger_ready else "unavailable"
+                ready = ready and ledger_ready
+
             security = self.config.security
             if not security.enable_auth:
                 configured = self.config.environment.lower() != "production"
@@ -619,7 +754,7 @@ class IntegrationBridgeAPI:
                 environment=self.config.environment,
                 uptime=0.0,  # Would calculate actual uptime
                 active_agents=await self.agent_manager.count_agents(),
-                total_executions=len(self.tool_executor.executions),
+                total_executions=await self.tool_executor.count_executions(),
                 system_load={"cpu": 0.5, "memory": 0.3},
                 memory_usage={"used": "256MB", "total": "1GB"},
             )
@@ -679,9 +814,12 @@ class IntegrationBridgeAPI:
         async def execute_tool(
             request: ToolExecutionRequest,
             current_user: Dict[str, Any] = Depends(require_permission("execute_tools")),
+            idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
         ):
             """Execute tool."""
-            return await self.tool_executor.execute_tool(request)
+            return await self.tool_executor.execute_tool(
+                request, str(current_user["user_id"]), idempotency_key
+            )
 
         @self.app.get(
             "/tools/executions/{execution_id}", response_model=ToolExecutionResult
@@ -702,7 +840,7 @@ class IntegrationBridgeAPI:
                 total_api_requests=1000,  # Would track actual requests
                 active_websocket_connections=0,  # Would track actual connections
                 agents_managed=await self.agent_manager.count_agents(),
-                tools_executed=len(self.tool_executor.executions),
+                tools_executed=await self.tool_executor.count_executions(),
                 avg_response_time=0.1,
                 error_rate=0.01,
                 uptime=86400.0,

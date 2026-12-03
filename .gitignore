@@ -45,3 +45,18 @@ coverage.xml
 *.db-journal
 *.db.owner
 *.db.owner-journal
+
+# Additional conventional SQLite filenames
+*.db
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite.owner
+*.sqlite.owner-journal
+*.db.owner-wal
+*.db.owner-shm
+*.sqlite3.owner-wal
+*.sqlite3.owner-shm
+*.sqlite.owner-wal
+*.sqlite.owner-shm

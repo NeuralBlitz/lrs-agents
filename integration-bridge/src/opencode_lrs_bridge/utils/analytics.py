@@ -106,6 +106,8 @@ class EventAggregator:
     """Aggregates analytics events for metrics calculation."""
     
     def __init__(self, window_size_minutes: int = 60):
+        if window_size_minutes <= 0:
+            raise ValueError("window_size_minutes must be positive")
         self.window_size = timedelta(minutes=window_size_minutes)
         self.events: deque = deque(maxlen=10000)
         self.aggregated_metrics: Dict[str, Any] = {}
@@ -130,13 +132,10 @@ class EventAggregator:
             if event.timestamp > cutoff_time
         ]
         
-        if not recent_events:
-            return
-        
         # Calculate metrics
         self.aggregated_metrics = {
             "total_events": len(recent_events),
-            "events_per_minute": len(recent_events) / 60,
+            "events_per_minute": len(recent_events) / (self.window_size.total_seconds() / 60),
             "unique_agents": len(set(e.agent_id for e in recent_events if e.agent_id)),
             "unique_users": len(set(e.user_id for e in recent_events if e.user_id)),
             "error_rate": self._calculate_error_rate(recent_events),

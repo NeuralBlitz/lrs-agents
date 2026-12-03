@@ -185,3 +185,14 @@ async def test_websocket_uses_verified_identity_and_denies_tool_scope(jwt_config
         "reader", {"type": "error", "data": {"error": "Insufficient permissions"}}
     )
     bridge.connection_manager.disconnect.assert_awaited_once_with("reader")
+
+
+@pytest.mark.parametrize("bad", [{"exp": True}, {"exp": "9999999999"}, {"nbf": False}, {"iat": "1"}])
+def test_strict_numeric_dates(jwt_config, rsa_keys, bad):
+    with pytest.raises(AuthenticationError):
+        TokenManager(jwt_config).verify_token(signed(jwt_config, rsa_keys, **bad))
+
+def test_expiration_at_current_second_is_rejected(jwt_config, rsa_keys):
+    token = signed(jwt_config, rsa_keys, exp=int(datetime.now(timezone.utc).timestamp()))
+    with pytest.raises(AuthenticationError):
+        TokenManager(jwt_config).verify_token(token)

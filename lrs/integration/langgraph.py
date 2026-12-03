@@ -67,6 +67,7 @@ class LRSState(TypedDict, total=False):
 
     # Adaptation tracking
     adaptation_count: int
+    max_iterations: int
     adaptation_events: List[Dict[str, Any]]
 
     # Goal and preferences
@@ -183,6 +184,10 @@ class LRSGraphBuilder:
             goal = "No goal specified"
 
         # Initialize state
+        budget = state.get("max_iterations", 50)
+        if type(budget) is not int or budget <= 0:
+            raise ValueError("max_iterations must be a positive integer")
+        state["max_iterations"] = budget
         state["goal"] = goal
         state["precision"] = self.hp.get_all()
         state["precision_history"] = [self.hp.get_all()]
@@ -401,6 +406,9 @@ class LRSGraphBuilder:
         # Check for goal satisfaction
         if state["belief_state"].get("goal_satisfied", False):
             return "success"
+
+        if len(state.get("tool_history", [])) >= state.get("max_iterations", 50):
+            return "fail"
 
         # Check for systemic failure (all levels have very low precision)
         precision = state.get("precision") or self.hp.get_all()

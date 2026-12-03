@@ -119,12 +119,15 @@ class TokenManager:
                 issuer=security.jwt_issuer, audience=security.jwt_audience,
                 options={"require_exp": True, "require_iss": True, "require_aud": True},
             )
-        except (JWTError, ValueError, TypeError) as exc:
+        except (JWTError, ValueError, TypeError, OverflowError) as exc:
             logger.warning("JWT verification failed")
             raise AuthenticationError("Invalid token") from exc
         expiry = payload.get("exp")
-        if not isinstance(expiry, int) or isinstance(expiry, bool):
-            raise AuthenticationError("Invalid token expiry")
+        if type(expiry) is not int or expiry <= datetime.now(timezone.utc).timestamp():
+            raise AuthenticationError("Invalid or expired token")
+        for name in ("nbf", "iat"):
+            if name in payload and type(payload[name]) is not int:
+                raise AuthenticationError("Invalid token time claim")
         return payload
 
 

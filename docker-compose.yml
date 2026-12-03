@@ -24,8 +24,8 @@ services:
     ports:
       - "127.0.0.1:5000:5000"
     volumes:
-      - ./logs:/app/logs:rw
-      - ./data:/app/data:rw
+      - logs:/app/logs:rw
+      - data:/app/data:rw
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:5000/api/v1/health"]
       interval: 30s
@@ -56,7 +56,7 @@ services:
       - "127.0.0.1:9090:9090"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - ./prometheus-data:/prometheus:rw
+      - prometheus-data:/prometheus:rw
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
@@ -82,7 +82,7 @@ services:
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:rw
-      - ./grafana/data:/var/lib/grafana:rw
+      - grafana-data:/var/lib/grafana:rw
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/api/health"]
       interval: 30s
@@ -100,7 +100,7 @@ services:
     image: nginx:alpine
     container_name: neuralblitz-nginx
     ports:
-      - "80:80"
+      - "127.0.0.1:80:80"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
     healthcheck:

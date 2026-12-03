@@ -70,8 +70,9 @@ class SharedWorldState:
                 'updates': updates.copy()
             })
             
-            # Notify subscribers
-            self._notify_subscribers(agent_id, updates)
+            # Snapshot subscribers while locked, then invoke user code outside it.
+            callbacks = list(self._subscribers.get(agent_id, []))
+        self._notify_subscribers(agent_id, updates, callbacks)
     
     def get_agent_state(self, agent_id: str) -> Optional[Dict[str, Any]]:
         """
@@ -126,19 +127,16 @@ class SharedWorldState:
             >>> 
             >>> state.subscribe("agent_a", on_update)
         """
-        if agent_id not in self._subscribers:
-            self._subscribers[agent_id] = []
-        
-        self._subscribers[agent_id].append(callback)
+        with self._lock:
+            self._subscribers.setdefault(agent_id, []).append(callback)
     
-    def _notify_subscribers(self, agent_id: str, updates: Dict[str, Any]):
+    def _notify_subscribers(self, agent_id: str, updates: Dict[str, Any], callbacks):
         """Notify subscribers of state change"""
-        if agent_id in self._subscribers:
-            for callback in self._subscribers[agent_id]:
-                try:
-                    callback(agent_id, updates)
-                except Exception as e:
-                    print(f"Error in subscriber callback: {e}")
+        for callback in callbacks:
+            try:
+                callback(agent_id, updates)
+            except Exception as e:
+                print(f"Error in subscriber callback: {e}")
     
     def get_history(
         self,

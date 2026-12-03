@@ -412,6 +412,8 @@ class IntegrationBridgeAPI:
         production = config.environment.lower() == "production"
         if production and not config.security.enable_auth:
             raise ValueError("Production Integration Bridge requires authentication")
+        if config.security.enable_mtls:
+            raise ValueError("mTLS requires a verified transport identity adapter; not supported yet")
         backend = config.rate_limit.backend
         if production and backend == "local":
             raise ValueError("Production rate limiting requires Redis")
@@ -444,8 +446,8 @@ class IntegrationBridgeAPI:
 
         @self.app.middleware("http")
         async def enforce_rate_budget(request: Request, call_next):
-            # Liveness remains reachable during a quota/backend outage.
-            if request.url.path == "/health":
+            # Probes must not consume admission quota or be blocked by it.
+            if request.method == "GET" and request.url.path in ("/health", "/ready"):
                 return await call_next(request)
             # Before authentication, the server-provided peer is the only
             # usable identity. Do not trust arbitrary inbound identity headers.
@@ -502,15 +504,57 @@ class IntegrationBridgeAPI:
 
         @self.app.get("/health", response_model=HealthCheck)
         async def health_check():
-            """Health check endpoint."""
-            return HealthCheck(
-                status="healthy",
-                services={
-                    "lrs_agents": "connected",
-                    "opencode": "connected",
-                    "database": "connected",
-                    "redis": "connected",
-                },
+            """Process liveness only; do not imply upstream connectivity."""
+            return HealthCheck(status="healthy", services={"process": "alive"})
+
+        @self.app.get("/ready", response_model=HealthCheck)
+        async def readiness_check():
+            """Check the implemented HTTP admission and authentication prerequisites."""
+            checks = {
+                "process": "alive",
+                "lrs_agents": "not_checked",
+                "opencode": "not_checked",
+                "database": "not_checked",
+            }
+            ready = True
+            if self.rate_limiter.redis is None:
+                checks["rate_limit"] = "local"
+                if self.config.environment.lower() == "production":
+                    checks["rate_limit"] = "unavailable"
+                    ready = False
+            else:
+                # Exercise the same Redis script used for admission, without
+                # consuming quota. Bound probe duration independently of retries.
+                try:
+                    budget = await asyncio.wait_for(
+                        self.rate_limiter.get_rate_limit_status("internal:readiness"),
+                        timeout=min(5.0, max(0.1, self.config.redis.socket_timeout)),
+                    )
+                    available = not budget.get("error") and budget.get("used") is not None
+                except Exception:
+                    available = False
+                checks["rate_limit"] = "redis" if available else "unavailable"
+                ready = ready and available
+
+            security = self.config.security
+            if not security.enable_auth:
+                configured = self.config.environment.lower() != "production"
+                checks["authentication"] = "disabled" if configured else "unavailable"
+            else:
+                configured = bool(security.api_key_sha256)
+                if not configured:
+                    try:
+                        self.auth_middleware.token_manager._verification_key()
+                        configured = True
+                    except AuthenticationError:
+                        configured = False
+                checks["authentication"] = "configured" if configured else "unavailable"
+            ready = ready and configured
+            result = HealthCheck(status="ready" if ready else "not_ready", services=checks)
+            return JSONResponse(
+                status_code=200 if ready else 503,
+                content=result.model_dump(mode="json"),
+                headers={"Cache-Control": "no-store"},
             )
 
         @self.app.get("/system/info", response_model=SystemInfo)

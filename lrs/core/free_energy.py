@@ -45,6 +45,7 @@ def calculate_epistemic_value(
 
     epistemic = 0.0
     for tool in policy:
+        registry_stats = registry.get_statistics(tool.name) if registry is not None else None
         # If historical stats are provided and available, use them
         if historical_stats is not None and hasattr(tool, "name"):
             tool_name = tool.name
@@ -56,8 +57,7 @@ def calculate_epistemic_value(
                 # Novel tool - high uncertainty
                 p = 0.5  # Maximum uncertainty
         else:
-            # No historical stats provided - treat as novel
-            p = 0.5  # Maximum uncertainty
+            p = (registry_stats or {}).get("success_rate", 0.5)
 
         # Clamp to avoid log(0)
         p = max(0.01, min(0.99, p))
@@ -111,7 +111,8 @@ def calculate_pragmatic_value(
 
     for tool in policy:
         tool_name = getattr(tool, "name", None)
-        stats = (historical_stats or {}).get(tool_name, {})
+        registry_stats = registry.get_statistics(tool_name) if registry is not None else None
+        stats = (historical_stats or {}).get(tool_name, registry_stats or {})
         p_success = stats.get("success_rate", getattr(tool, "success_rate", 0.5))
         p_success = max(0.0, min(1.0, float(p_success)))
 

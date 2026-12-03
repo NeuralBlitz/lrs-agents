@@ -312,6 +312,7 @@ class LRSGraphBuilder:
         # Execute tool
         tool = policy[idx]
         result = tool.get(state["belief_state"])
+        self.registry.update_statistics(tool.name, result.success, result.prediction_error)
 
         # Record execution
         execution_record = {

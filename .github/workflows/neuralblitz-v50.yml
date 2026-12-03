@@ -10,6 +10,8 @@ on:
       - "nginx.conf"
       - "prometheus.yml"
       - ".gitignore"
+      - ".dockerignore"
+      - ".env.example"
       - ".github/workflows/neuralblitz-v50.yml"
   pull_request:
     branches: [main]
@@ -20,11 +22,17 @@ on:
       - "nginx.conf"
       - "prometheus.yml"
       - ".gitignore"
+      - ".dockerignore"
+      - ".env.example"
       - ".github/workflows/neuralblitz-v50.yml"
+
+permissions:
+  contents: read
 
 jobs:
   test-and-deployment-contract:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -99,3 +107,17 @@ jobs:
 
           curl --fail --silent http://127.0.0.1:5000/api/v1/health
           curl --fail --silent http://127.0.0.1:5000/metrics | grep -q neuralblitz_quantum_coherence
+
+      - name: Verify live Compose reverse proxy
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JWT_SECRET="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          export GRAFANA_PASSWORD="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          export NB_WORKERS=1
+          compose() { docker compose --project-name v50-ci "$@"; }
+          trap 'compose down --volumes --remove-orphans' EXIT
+          compose up --build --detach --wait --wait-timeout 180 neuralblitz-api nginx
+          curl --fail --silent --max-time 10 http://127.0.0.1/health
+          test "$(curl --silent --max-time 10 -o /dev/null -w '%{http_code}' http://127.0.0.1/metrics)" = 404
+          curl --fail --silent --max-time 10 http://127.0.0.1:5000/metrics | grep -q neuralblitz_quantum_coherence

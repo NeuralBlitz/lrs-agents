@@ -482,7 +482,8 @@ def create_monitored_lrs_agent(
     """
     Create LRS agent with integrated monitoring.
 
-    Automatically streams state updates to dashboard tracker.
+    Captures the final state after a successful synchronous invoke.
+    Streaming and asynchronous invocations are not monitored by this wrapper.
 
     Args:
         llm: Language model

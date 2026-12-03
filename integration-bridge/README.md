@@ -97,3 +97,7 @@ Run the Integration Bridge workflow to verify package installation, regression t
 The current service is not a certified high-availability or production-secure release. Outstanding work includes verified mTLS, upstream connectivity/readiness, mounted WebSocket transport and quotas, persistence, actual telemetry, ingress policy, secret rotation and production release governance. See [issue #106](https://github.com/NeuralBlitz/lrs-agents/issues/106) and [repository issues](https://github.com/NeuralBlitz/lrs-agents/issues).
 
 Contributions should include scoped regression tests and evidence of successful checks before merging.
+
+## Optional durable local agent registry
+
+Set `DATABASE__AGENT_STATE_PATH` to a writable SQLite file on a local filesystem to opt into transactional, restart-persistent agent CRUD. See [agent storage contract](docs/agent-storage-contract.md). The default remains volatile. SQLite mode deliberately does not perform the legacy best-effort upstream synchronization or propagation on CRUD; the local registry is authoritative for those operations. Execution results remain volatile, and the single-worker deployment constraint remains in effect.

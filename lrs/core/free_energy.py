@@ -173,6 +173,8 @@ def calculate_expected_free_energy(
     elif epistemic_weight is None:
         epistemic_weight = 0.5  # Default
 
+    if not math.isfinite(epistemic_weight) or epistemic_weight < 0:
+        raise ValueError("epistemic_weight must be finite and nonnegative")
     # G = Epistemic - Pragmatic
     G = epistemic_weight * epistemic - pragmatic
 

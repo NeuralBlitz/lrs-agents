@@ -18,6 +18,7 @@ from typing import Dict, List, Annotated, Literal, Optional, Any, TYPE_CHECKING
 from typing_extensions import TypedDict
 from langgraph.graph import StateGraph, END
 from datetime import datetime
+from copy import deepcopy
 import operator
 
 from lrs.core.precision import HierarchicalPrecision, PrecisionParameters
@@ -120,7 +121,12 @@ class LRSGraphBuilder:
 
         # Initialize hierarchical precision
         if precision_config:
-            self.hp = HierarchicalPrecision(levels=precision_config)
+            unknown = set(precision_config) - {"abstract", "planning", "execution"}
+            if unknown:
+                raise ValueError(f"Unknown precision levels: {sorted(unknown)}")
+            self.hp = HierarchicalPrecision(**{
+                f"_{level}": deepcopy(params) for level, params in precision_config.items()
+            })
         else:
             self.hp = HierarchicalPrecision()
 

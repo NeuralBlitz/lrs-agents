@@ -139,6 +139,7 @@ class LRSStateTracker:
         }
         
         self.adaptation_events.append(event)
+        del self.adaptation_events[:-self.max_history]
     
     def get_precision_trajectory(self, level: str = 'execution') -> List[float]:
         """

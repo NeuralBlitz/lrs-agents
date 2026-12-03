@@ -96,6 +96,8 @@ class OpenAIAssistantLens(ToolLens):
         
         try:
             query = state.get('query', 'Generate policy proposals')
+            if not isinstance(query, str) or not query.strip():
+                raise ValueError("query must be a nonempty string")
             precision = state.get('precision', 0.5)
             
             # Adapt temperature based on precision

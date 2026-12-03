@@ -109,6 +109,9 @@ class LRSConfig(BaseModel):
 class DatabaseConfig(BaseModel):
     """Database configuration."""
 
+    agent_state_path: Optional[str] = Field(
+        None, description="Opt-in persistent local SQLite agent registry file"
+    )
     url: str = "postgresql://localhost/integration_bridge"
     pool_size: int = 10
     max_overflow: int = 20

@@ -40,6 +40,9 @@ from ..auth.middleware import (
 )
 from redis.asyncio import Redis
 from ..auth.security import RateLimiter
+from ..utils.agent_store import (
+    SQLiteAgentStore, StateStoreUnavailable, AgentAlreadyExists, AgentNotFound,
+)
 
 logger = structlog.get_logger(__name__)
 
@@ -50,13 +53,17 @@ class AgentManager:
     def __init__(self, config: IntegrationBridgeConfig):
         self.config = config
         self.agents: Dict[str, AgentState] = {}
+        self.store = (
+            SQLiteAgentStore(config.database.agent_state_path)
+            if config.database.agent_state_path is not None else None
+        )
         self.lrs_base_url = config.lrs.base_url
         self.opencode_base_url = config.opencode.base_url
 
     async def create_agent(self, request: AgentCreateRequest) -> AgentState:
         """Create new agent."""
         # Check if agent already exists
-        if request.agent_id in self.agents:
+        if self.store is None and request.agent_id in self.agents:
             raise HTTPException(status_code=409, detail="Agent already exists")
 
         # Create agent state
@@ -76,6 +83,8 @@ class AgentManager:
         # if request.agent_type in [AgentType.OPENCODE, AgentType.HYBRID]:
         #     await self._register_with_opencode(request)
 
+        if self.store is not None:
+            return await self.store.create(agent_state)
         self.agents[request.agent_id] = agent_state
         logger.info(
             "Created agent", agent_id=request.agent_id, agent_type=request.agent_type
@@ -126,6 +135,8 @@ class AgentManager:
 
     async def get_agent(self, agent_id: str) -> AgentState:
         """Get agent state."""
+        if self.store is not None:
+            return await self.store.get(agent_id)
         if agent_id not in self.agents:
             raise HTTPException(status_code=404, detail="Agent not found")
 
@@ -137,6 +148,8 @@ class AgentManager:
         self, agent_id: str, request: AgentUpdateRequest
     ) -> AgentState:
         """Update agent state."""
+        if self.store is not None:
+            return await self.store.update(agent_id, request)
         if agent_id not in self.agents:
             raise HTTPException(status_code=404, detail="Agent not found")
 
@@ -196,6 +209,9 @@ class AgentManager:
 
     async def delete_agent(self, agent_id: str) -> bool:
         """Delete agent."""
+        if self.store is not None:
+            await self.store.delete(agent_id)
+            return True
         if agent_id not in self.agents:
             raise HTTPException(status_code=404, detail="Agent not found")
 
@@ -234,7 +250,10 @@ class AgentManager:
         self, status_filter: Optional[str] = None
     ) -> List[AgentState]:
         """List all agents with optional status filter."""
-        agents = list(self.agents.values())
+        agents = (
+            await self.store.list() if self.store is not None
+            else list(self.agents.values())
+        )
 
         if status_filter:
             try:
@@ -244,6 +263,11 @@ class AgentManager:
                 raise HTTPException(status_code=400, detail="Invalid status filter")
 
         return agents
+
+    async def count_agents(self) -> int:
+        if self.store is not None:
+            return await self.store.count()
+        return len(self.agents)
 
     async def _sync_agent_state(self, agent_id: str):
         """Sync agent state from connected systems."""
@@ -487,6 +511,23 @@ class IntegrationBridgeAPI:
         self.app.state.auth_middleware = self.auth_middleware
         self.agent_manager = AgentManager(config)
         self.tool_executor = ToolExecutor(config)
+        self.app.state.agent_store = self.agent_manager.store
+        if self.agent_manager.store is not None:
+            @self.app.on_event("startup")
+            async def initialize_agent_store():
+                await self.agent_manager.store.initialize()
+
+        @self.app.exception_handler(StateStoreUnavailable)
+        async def handle_storage_error(request: Request, exc: StateStoreUnavailable):
+            return JSONResponse(status_code=503, content={"detail": "Agent storage unavailable"})
+
+        @self.app.exception_handler(AgentAlreadyExists)
+        async def handle_duplicate_agent(request: Request, exc: AgentAlreadyExists):
+            return JSONResponse(status_code=409, content={"detail": "Agent already exists"})
+
+        @self.app.exception_handler(AgentNotFound)
+        async def handle_missing_agent(request: Request, exc: AgentNotFound):
+            return JSONResponse(status_code=404, content={"detail": "Agent not found"})
 
         @self.app.exception_handler(AuthenticationError)
         async def handle_authentication_error(request: Request, exc: AuthenticationError):
@@ -536,6 +577,17 @@ class IntegrationBridgeAPI:
                 checks["rate_limit"] = "redis" if available else "unavailable"
                 ready = ready and available
 
+            store = self.agent_manager.store
+            if store is None:
+                checks["agent_storage"] = "volatile"
+            else:
+                try:
+                    storage_ready = await asyncio.wait_for(store.ready(), timeout=5.0)
+                except Exception:
+                    storage_ready = False
+                checks["agent_storage"] = "sqlite" if storage_ready else "unavailable"
+                ready = ready and storage_ready
+
             security = self.config.security
             if not security.enable_auth:
                 configured = self.config.environment.lower() != "production"
@@ -566,7 +618,7 @@ class IntegrationBridgeAPI:
                 version="1.0.0",
                 environment=self.config.environment,
                 uptime=0.0,  # Would calculate actual uptime
-                active_agents=len(self.agent_manager.agents),
+                active_agents=await self.agent_manager.count_agents(),
                 total_executions=len(self.tool_executor.executions),
                 system_load={"cpu": 0.5, "memory": 0.3},
                 memory_usage={"used": "256MB", "total": "1GB"},
@@ -649,7 +701,7 @@ class IntegrationBridgeAPI:
             return IntegrationBridgeMetrics(
                 total_api_requests=1000,  # Would track actual requests
                 active_websocket_connections=0,  # Would track actual connections
-                agents_managed=len(self.agent_manager.agents),
+                agents_managed=await self.agent_manager.count_agents(),
                 tools_executed=len(self.tool_executor.executions),
                 avg_response_time=0.1,
                 error_rate=0.01,

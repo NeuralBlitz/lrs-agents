@@ -346,7 +346,7 @@ class ToolExecutor:
             except ValueError:
                 raise HTTPException(status_code=422, detail="Invalid execution request")
             if created:
-                task = asyncio.create_task(self._execute_durable(record.model_copy(deep=True), request))
+                task = asyncio.create_task(self._execute_durable(record.model_copy(deep=True), request), name=record.execution_id)
                 self.tasks.add(task)
                 task.add_done_callback(self._task_done)
             return record
@@ -363,7 +363,7 @@ class ToolExecutor:
 
         self.executions[execution_id] = result
 
-        task = asyncio.create_task(self._execute_tool_background(execution_id, request))
+        task = asyncio.create_task(self._execute_tool_background(execution_id, request), name=execution_id)
         self.tasks.add(task)
         task.add_done_callback(self._task_done)
         return result
@@ -371,7 +371,7 @@ class ToolExecutor:
     def _task_done(self, task):
         self.tasks.discard(task)
         if not task.cancelled() and task.exception() is not None:
-            logger.error("Background execution task failed")
+            logger.error("Background execution task failed", execution_id=task.get_name(), error_type=type(task.exception()).__name__)
 
     async def shutdown(self):
         self.accepting = False
@@ -409,9 +409,17 @@ class ToolExecutor:
                 )
                 response.raise_for_status()
                 data = response.json()
-                record.result = data.get("result")
-                record.prediction_error = data.get("prediction_error")
-                record.status = ToolExecutionStatus.COMPLETED
+                if not isinstance(data, dict):
+                    raise ValueError("Expected an upstream JSON object")
+                candidate = ToolExecutionResult.model_validate({
+                    **record.model_dump(),
+                    "result": data.get("result"),
+                    "prediction_error": data.get("prediction_error"),
+                    "status": ToolExecutionStatus.COMPLETED,
+                })
+                if candidate.prediction_error is not None and not math.isfinite(candidate.prediction_error):
+                    raise ValueError("Non-finite prediction error")
+                record = candidate
         except asyncio.CancelledError:
             record.status = ToolExecutionStatus.UNKNOWN
             record.error = "Execution interrupted; external outcome not confirmed"

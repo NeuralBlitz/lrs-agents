@@ -74,7 +74,7 @@ Production requires authentication and shared Redis admission. The application r
 | GET | /tools/executions/{execution_id} | read_state |
 | GET | /metrics | read_state |
 
-The routes are mounted at the paths above, not /api/v1. Authentication-disabled non-production mode is intended only for isolated development. State and execution records are currently process-local; upstream registration, actual tool execution, system information and metric values must not be treated as fully validated distributed services. The /metrics response is application JSON, not a Prometheus scrape endpoint.
+The routes are mounted at the paths above, not /api/v1. Authentication-disabled non-production mode is intended only for isolated development. State and execution records are process-local by default, unless their optional SQLite stores are configured; upstream registration, actual tool execution, system information and metric values must not be treated as fully validated distributed services. The /metrics response is application JSON, not a Prometheus scrape endpoint.
 
 For an authenticated local read request, provide an API key through your environment and use:
 
@@ -100,7 +100,7 @@ Contributions should include scoped regression tests and evidence of successful 
 
 ## Optional durable local agent registry
 
-Set `DATABASE__AGENT_STATE_PATH` to a writable SQLite file on a local filesystem to opt into transactional, restart-persistent agent CRUD. See [agent storage contract](docs/agent-storage-contract.md). The default remains volatile. SQLite mode deliberately does not perform the legacy best-effort upstream synchronization or propagation on CRUD; the local registry is authoritative for those operations. Execution results remain volatile, and the single-worker deployment constraint remains in effect.
+Set `DATABASE__AGENT_STATE_PATH` to a writable SQLite file on a local filesystem to opt into transactional, restart-persistent agent CRUD. See [agent storage contract](docs/agent-storage-contract.md). The default remains volatile. SQLite mode deliberately does not perform the legacy best-effort upstream synchronization or propagation on CRUD; the local registry is authoritative for those operations. Execution results remain volatile unless DATABASE__EXECUTION_STATE_PATH is configured; the single-worker deployment constraint remains in effect.
 
 ## Optional durable execution records
 

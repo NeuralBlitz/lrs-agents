@@ -156,3 +156,30 @@ def test_volatile_mode_rejects_idempotency_promise(test_config):
     test_config.security.enable_auth = False
     with TestClient(IntegrationBridgeAPI(test_config).app) as client:
         assert client.post("/tools/execute", json={"tool_name": "read"}, headers={"Idempotency-Key": "k"}).status_code == 400
+
+
+def test_invalid_upstream_metadata_remains_readable_unknown(test_config, tmp_path, monkeypatch):
+    test_config.security.enable_auth = False
+    test_config.database.execution_state_path = str(tmp_path / "executions.db")
+    response = Mock()
+    response.json.return_value = {"result": "untrusted", "prediction_error": [1, 2]}
+    upstream = AsyncMock()
+    upstream.post.return_value = response
+    transport = Mock()
+    transport.__aenter__ = AsyncMock(return_value=upstream)
+    transport.__aexit__ = AsyncMock(return_value=False)
+    monkeypatch.setattr(endpoints.httpx, "AsyncClient", Mock(return_value=transport))
+    body = {"tool_name": "read"}
+    headers = {"Idempotency-Key": "bad-metadata"}
+    with TestClient(IntegrationBridgeAPI(test_config).app) as client:
+        execution_id = client.post("/tools/execute", json=body, headers=headers).json()["execution_id"]
+        for _ in range(100):
+            result = client.get(f"/tools/executions/{execution_id}")
+            assert result.status_code == 200
+            if result.json()["status"] == "unknown":
+                break
+            time.sleep(0.02)
+        assert result.json()["status"] == "unknown"
+        assert result.json()["prediction_error"] is None
+        assert client.post("/tools/execute", json=body, headers=headers).json()["execution_id"] == execution_id
+    upstream.post.assert_awaited_once()

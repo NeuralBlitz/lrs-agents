@@ -1,477 +1,99 @@
-# opencode ↔ LRS-Agents Integration Bridge
+# OpenCode ↔ LRS-Agents Integration Bridge
 
-A sophisticated bidirectional API integration service that enables seamless communication between opencode and LRS-Agents, featuring real-time WebSocket communication, enterprise-grade security, and intelligent state synchronization.
+The Integration Bridge is an alpha Python/FastAPI service in the NeuralBlitz/lrs-agents repository. It provides HTTP endpoints for agent state and tool operations, authentication/authorization components, Redis-backed request budgets, and prototype synchronization and WebSocket components. Implementation and test evidence should be distinguished from production capabilities.
 
-## Features
+## Quick start
 
-### 🔐 Enterprise Security
-- **OAuth 2.0/JWT Authentication** with token management
-- **Mutual TLS (mTLS)** for zero-trust security
-- **Advanced Rate Limiting** with Redis-backed distributed limits
-- **IP-based blocking** and suspicious activity detection
-- **Prometheus metrics** for security monitoring
+### Supported Docker Compose baseline
 
-### 🌐 Bidirectional Communication
-- **REST APIs** for agent management and tool execution
-- **Real-time WebSockets** for state updates and events
-- **Server-Sent Events (SSE)** for streaming notifications
-- **Automatic fallback** between opencode and LRS systems
-
-### 🔄 State Synchronization
-- **Conflict Detection** with multiple resolution strategies
-- **Automatic Merging** of agent states
-- **Version Control** with change history
-- **Manual Override** capabilities
-
-### 🛠️ Tool Integration
-- **Smart Routing** between opencode and LRS tools
-- **Automatic Fallback** when tools fail
-- **Parameter Validation** and type checking
-- **Execution History** and analytics
-
-### 📊 Monitoring & Observability
-- **Prometheus Metrics** for performance monitoring
-- **Structured Logging** with JSON format
-- **Health Checks** and readiness probes
-- **Grafana Dashboards** for visualization
-
-## Quick Start
-
-### Using Docker Compose (Recommended)
+From the repository's integration-bridge directory:
 
 ```bash
-# Clone the repository
-git clone https://github.com/your-org/opencode-lrs-bridge.git
-cd opencode-lrs-bridge
+cp .env.compose.example .env.compose
+# Set a unique BRIDGE_REDIS_PASSWORD and API-key digest or JWT verifier
+# in .env.compose before continuing. See docs/compose-contract.md.
+docker compose --env-file .env.compose config --quiet
+docker compose --env-file .env.compose up --build -d --wait
+curl --fail http://127.0.0.1:9000/health
+curl --fail http://127.0.0.1:9000/ready
+```
 
-# Copy environment configuration
+The supported stack consists of one HTTP worker and authenticated Redis. The HTTP port binds to loopback by default; Redis is not published on the host. Configure actual upstream URLs and an independently secured TLS ingress before connecting external clients. No PostgreSQL, monitoring dashboard, Kubernetes deployment or separate WebSocket listener is supplied by this Compose baseline.
+
+See [the Compose contract](docs/compose-contract.md) for configuration, migration, test evidence requirements and limitations.
+
+### Local development
+
+```bash
+python -m pip install -e '.[dev]'
 cp .env.example .env
-
-# Edit configuration
-nano .env
-
-# Start all services
-docker-compose up -d
-
-# View logs
-docker-compose logs -f integration-bridge
-
-# Access services
-# API: http://localhost:9000
-# WebSocket: ws://localhost:9001
-# Metrics: http://localhost:9090/metrics
-# Grafana: http://localhost:3000 (configure administrator credentials)
+# Configure authentication, or disable it only for isolated development.
+opencode-lrs-bridge --host 127.0.0.1 --port 9000 --workers 1
+pytest -v
 ```
 
-### Using Kubernetes
+The console entrypoint launches the synchronous FastAPI application factory. The direct Uvicorn equivalent is:
 
 ```bash
-# Create namespace
-kubectl create namespace integration-bridge
-
-# Deploy secrets
-kubectl apply -f k8s/secrets.yaml
-
-# Deploy the application
-kubectl apply -f k8s/
-
-# Check deployment
-kubectl get pods -n integration-bridge
-
-# Port-forward for testing
-kubectl port-forward svc/integration-bridge-service 9000:80 -n integration-bridge
+uvicorn opencode_lrs_bridge.main:create_bridge_application --factory --host 127.0.0.1 --port 9000
 ```
 
-## Configuration
+Use Python 3.11 for the dedicated container and CI baseline. The package metadata declares Python 3.9 or later; that declaration is not a verified cross-version test matrix for this component.
 
-### Environment Variables
+## Authentication and configuration
 
-```bash
-# Core Configuration
-ENVIRONMENT=production
-DEBUG=false
-API_HOST=0.0.0.0
-API_PORT=9000
-WS_PORT=9001
-WORKERS=4
+The application uses double-underscore nested settings, including SECURITY__ENABLE_AUTH, RATE_LIMIT__BACKEND, REDIS__URL, OPENCODE__BASE_URL and LRS__BASE_URL. Use .env.example for a local application process and .env.compose.example for Compose. CLI binding options are separate from nested API settings.
 
-# Database
-DB_URL=postgresql://user:pass@host:5432/dbname
-DB_POOL_SIZE=10
+### API keys
 
-# Redis
-REDIS_URL=redis://host:6379/0
-
-# Security
-SECURITY_ENABLE_AUTH=true
-SECURITY_ENABLE_MTLS=true
-SECURITY_CERT_FILE=/app/certs/tls.crt
-SECURITY_KEY_FILE=/app/certs/tls.key
-SECURITY_CA_FILE=/app/certs/ca.crt
-
-# External Services
-OPENCODE_BASE_URL=http://opencode:8080
-LRS_BASE_URL=http://lrs-agents:8000
-
-# Rate Limiting
-RATE_LIMIT_REQUESTS_PER_MINUTE=1000
-RATE_LIMIT_WEBSOCKET_CONNECTIONS=100
-```
-
-### OAuth 2.0 Setup
-
-Configure your OAuth provider (e.g., Keycloak, Auth0):
-
-```yaml
-SECURITY_OAUTH_PROVIDER_URL=https://your-oauth-provider.com
-SECURITY_OAUTH_CLIENT_ID=integration-bridge
-SECURITY_OAUTH_CLIENT_SECRET=your-client-secret
-```
-
-### Explicit API key authentication
-
-API keys are **disabled unless configured**. Provision a unique high-entropy key
-through your secrets manager and supply its SHA-256 digest to the bridge as
-`SECURITY__API_KEY_SHA256` (64 hex characters). Send the original key only in the
-`X-API-Key` request header over HTTPS; never commit or log the original key.
-The bridge compares the configured digest in constant time, and does not accept
-any built-in demo API key. Set `SECURITY__ENABLE_AUTH=true` explicitly in
-production; the application refuses to start with authentication disabled.
-
-The nested security environment variables use a **double underscore** (for
-example `SECURITY__ENABLE_AUTH`). The legacy `SECURITY_ENABLE_AUTH` spelling
-is not a Pydantic nested-settings override. The container's mTLS startup
-switch is a separate setting and must be reviewed with its TLS termination
-configuration before enabling production mTLS.
+Provision a unique high-entropy key through a secret manager and set SECURITY__API_KEY_SHA256 to its 64-character hexadecimal SHA-256 digest. Send the original only in the X-API-Key header over trusted TLS. Keys are disabled unless a digest is configured; there are no built-in accepted keys. The API-key principal has read_state and write_state permissions, not manage_agents or execute_tools.
 
 ### Verified JWT access tokens
 
-JWT verification is opt-in: configure `SECURITY__JWT_PUBLIC_KEY` (an RSA PEM
-public key of at least 2048 bits), `SECURITY__JWT_ISSUER` and
-`SECURITY__JWT_AUDIENCE`. Only RS256 is supported. Access tokens must carry a
-valid signature, integer `exp`, matching `iss` and `aud`, `type: access`,
-a nonempty `user_id`, and an array of permission strings. OAuth client
-credentials are never used as JWT keys. Optional local signing requires a
-matching `SECURITY__JWT_PRIVATE_KEY`; do not provision it for verification-only
-deployments. Unconfigured or invalid JWTs are rejected; explicit API-key
-authentication remains available. Existing clients must migrate to this
-contract. These checks are not a JWKS discovery or rotation implementation.
+Configure SECURITY__JWT_PUBLIC_KEY (trusted RSA PEM of at least 2048 bits), SECURITY__JWT_ISSUER and SECURITY__JWT_AUDIENCE. RS256 is supported. Access tokens must contain a valid signature, integer exp, matching iss and aud, type: access, nonempty user_id and an array of permission strings. Optional local signing requires a separately configured matching SECURITY__JWT_PRIVATE_KEY; verification-only deployments should not provision a private key. OAuth client secrets are not signing keys. JWKS discovery and rotation are not implemented.
 
-WebSocket connection handling requires a verified access token with
-`read_state` whenever authentication is enabled or the environment is
-production. Tool messages additionally require `execute_tools`. Anonymous
-read-only access is restricted to explicitly authentication-disabled
-non-production configurations. Per-agent grants are denied unless backed by
-a real policy store; existing global scopes remain global.
+The OAuth client is an integration component, not a hosted OAuth token-issuing endpoint. Provision an appropriate external issuer and migrate clients to the documented claim contract.
 
-**mTLS limitation:** the application rejects startup when
-`SECURITY__ENABLE_MTLS=true` because no verified transport identity adapter
-has been implemented. TLS certificate configuration alone is not application
-identity verification. Do not deploy this bridge as an mTLS-authenticated
-service until issue #106 is resolved.
+### Production restrictions
 
-## API Usage
+Production requires authentication and shared Redis admission. The application rejects unsupported mTLS configuration; certificate-chain and peer-identity integration remain unfinished. WebSocket handler authentication requires verified access tokens when auth is enabled, but the HTTP application does not currently mount a public WebSocket route. Per-agent grants are not fabricated; global scopes remain global. Full tenant isolation and credential lifecycle are separate work.
 
-### Authentication
+## Implemented HTTP routes
 
-```bash
-# Get JWT token
-curl -X POST "https://your-domain.com/oauth/token" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "grant_type": "client_credentials",
-    "client_id": "integration-bridge",
-    "client_secret": "your-secret"
-  }'
+| Method | Path | Required scope |
+|---|---|---|
+| GET | /health | None; liveness only |
+| GET | /ready | None; HTTP prerequisite readiness |
+| GET | /system/info | read_state |
+| GET | /agents | read_state |
+| GET | /agents/{agent_id} | read_state |
+| POST | /agents | manage_agents |
+| PUT | /agents/{agent_id} | write_state |
+| DELETE | /agents/{agent_id} | manage_agents |
+| POST | /tools/execute | execute_tools |
+| GET | /tools/executions/{execution_id} | read_state |
+| GET | /metrics | read_state |
 
-# Use token in API calls
-curl -X GET "https://your-domain.com/api/v1/agents" \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
-```
+The routes are mounted at the paths above, not /api/v1. Authentication-disabled non-production mode is intended only for isolated development. State and execution records are currently process-local; upstream registration, actual tool execution, system information and metric values must not be treated as fully validated distributed services. The /metrics response is application JSON, not a Prometheus scrape endpoint.
 
-### Agent Management
+For an authenticated local read request, provide an API key through your environment and use:
 
 ```bash
-# Create an agent
-curl -X POST "https://your-domain.com/api/v1/agents" \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "agent_id": "agent_001",
-    "agent_type": "hybrid",
-    "config": {
-      "goal": "Process user requests"
-    },
-    "tools": ["search", "file_operation"],
-    "preferences": {
-      "precision_threshold": 0.8
-    }
-  }'
-
-# List agents
-curl -X GET "https://your-domain.com/api/v1/agents" \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
-
-# Get agent state
-curl -X GET "https://your-domain.com/api/v1/agents/agent_001" \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN"
+curl --fail -H "X-API-Key: $BRIDGE_API_KEY" http://127.0.0.1:9000/agents
 ```
 
-### Tool Execution
+Use HTTPS for non-local requests. See the FastAPI OpenAPI documentation on the running application for request schemas.
 
-```bash
-# Execute a tool
-curl -X POST "https://your-domain.com/api/v1/tools/execute" \
-  -H "Authorization: Bearer YOUR_JWT_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "tool_name": "search",
-    "parameters": {
-      "query": "machine learning",
-      "max_results": 10
-    },
-    "agent_id": "agent_001",
-    "timeout": 30.0
-  }'
-```
+## Rate limiting and readiness
 
-### WebSocket Connection
+See [rate-limiting contract](docs/rate-limiting-contract.md). Operational HTTP requests consume a peer-IP budget before authentication; GET /health and GET /ready are exempt. Redis admission is atomic. Exhaustion returns 429 and backend unavailability returns 503. Production does not silently fall back to local budgets. Clients behind a shared peer or NAT may share a budget.
 
-```javascript
-// Connect to WebSocket
-const ws = new WebSocket('ws://localhost:9001/ws');
+GET /health indicates process liveness. GET /ready checks rate-limit availability and authentication configuration; database and upstream connectivity are explicitly not checked. Neither endpoint certifies full distributed readiness.
 
-// Subscribe to agent updates
-ws.onopen = function() {
-  ws.send(JSON.stringify({
-    type: 'subscribe_agent',
-    data: {
-      agent_id: 'agent_001'
-    }
-  }));
-};
+## Validation and known gaps
 
-// Handle messages
-ws.onmessage = function(event) {
-  const message = JSON.parse(event.data);
-  console.log('Received:', message);
-};
+Run the Integration Bridge workflow to verify package installation, regression tests including real Redis concurrency, container startup and the Compose outage contract. A committed test is not evidence of a successful execution. Local tests requiring Redis skip when BRIDGE_TEST_REDIS_URL is unset.
 
-// Handle agent state updates
-ws.addEventListener('agent_state_update', function(event) {
-  console.log('Agent state changed:', event.detail);
-});
-```
+The current service is not a certified high-availability or production-secure release. Outstanding work includes verified mTLS, upstream connectivity/readiness, mounted WebSocket transport and quotas, persistence, actual telemetry, ingress policy, secret rotation and production release governance. See [issue #106](https://github.com/NeuralBlitz/lrs-agents/issues/106) and [repository issues](https://github.com/NeuralBlitz/lrs-agents/issues).
 
-## Architecture
-
-```
-┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
-│    opencode     │    │ Integration     │    │   LRS-Agents   │
-│                 │◄──►│     Bridge      │◄──►│                 │
-│  - REST API     │    │                 │    │  - TUI Bridge   │
-│  - WebSocket    │    │  - REST API     │    │  - Tool Registry│
-│  - Auth System  │    │  - WebSocket    │    │  - Precision    │
-└─────────────────┘    │  - Auth Layer   │    │    Tracking     │
-                       │  - Rate Limit   │    └─────────────────┘
-                       │  - State Sync   │
-                       │  - Tool Router  │
-                       └──────────────────┘
-                                ▲
-                                │
-                       ┌──────────────────┐
-                       │  Infrastructure │
-                       │                 │
-                       │  - PostgreSQL   │
-                       │  - Redis        │
-                       │  - Prometheus   │
-                       │  - Grafana      │
-                       └──────────────────┘
-```
-
-## Monitoring
-
-### Prometheus Metrics
-
-Access metrics at `http://localhost:9090/metrics`
-
-Key metrics:
-- `http_requests_total` - HTTP request count
-- `http_request_duration_seconds` - Request latency
-- `active_connections` - Active WebSocket connections
-- `rate_limit_hits_total` - Rate limit violations
-- `mtls_errors_total` - mTLS errors
-
-### Grafana Dashboard
-
-1. Access Grafana at `http://localhost:3000`
-2. Login with admin/admin123
-3. Import the provided dashboard configuration
-4. Monitor:
-   - API performance
-   - Agent activity
-   - Security events
-   - Resource usage
-
-## Development
-
-### Local Development Setup
-
-```bash
-# Install dependencies
-pip install -e .[dev]
-
-# Run in development mode
-uvicorn opencode_lrs_bridge.main:app --reload --port 9000
-
-# Run tests
-pytest tests/ -v --cov=src
-
-# Format code
-black src/ tests/
-ruff check src/ tests/
-
-# Type checking
-mypy src/
-```
-
-### Adding New Tools
-
-1. Create a new tool adapter:
-
-```python
-class CustomToolAdapter(ToolAdapter):
-    async def execute_tool(self, request: ToolExecutionRequest) -> ToolExecutionResult:
-        # Implement tool logic
-        pass
-    
-    def get_available_tools(self) -> List[Dict[str, Any]]:
-        # Return tool definitions
-        pass
-```
-
-2. Register the adapter in `ToolRouter`:
-
-```python
-self.custom_adapter = CustomToolAdapter(config)
-```
-
-### State Synchronization
-
-Configure conflict resolution strategies:
-
-```python
-# Available strategies:
-# - tui_wins: opencode state takes precedence
-# - lrs_wins: LRS state takes precedence  
-# - timestamp: Most recent update wins
-# - merge: Intelligent merging of states
-
-sync_response = await synchronizer.sync_agent_state(
-    agent_id="agent_001",
-    lrs_state=lrs_state,
-    opencode_state=opencode_state,
-    strategy=ConflictResolutionStrategy.TIMESTAMP
-)
-```
-
-## Security
-
-### Certificate Setup
-
-For mTLS, generate certificates:
-
-```bash
-# Create CA certificate
-openssl req -x509 -sha256 -nodes -days 3650 -newkey rsa:2048 \
-  -keyout ca.key -out ca.crt \
-  -subj "/CN=Integration Bridge CA"
-
-# Generate server certificate
-openssl req -newkey rsa:2048 -nodes -keyout server.key \
-  -out server.csr -subj "/CN=bridge.example.com"
-
-# Sign with CA
-openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key \
-  -CAcreateserial -out server.crt -days 365 -sha256
-
-# Generate client certificate
-openssl req -newkey rsa:2048 -nodes -keyout client.key \
-  -out client.csr -subj "/CN=client.example.com"
-
-openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key \
-  -CAcreateserial -out client.crt -days 365 -sha256
-```
-
-### Rate Limiting
-
-Configure different rate limits per client:
-
-```python
-# API key based rate limiting
-RATE_LIMIT_REQUESTS_PER_MINUTE=1000
-
-# WebSocket connection limits
-RATE_LIMIT_WEBSOCKET_CONNECTIONS=100
-
-# Burst capacity
-RATE_LIMIT_BURST_SIZE=100
-```
-
-## Troubleshooting
-
-### Common Issues
-
-1. **Authentication failures**
-   - Check OAuth configuration
-   - Verify JWT token validity
-   - Ensure mTLS certificates are valid
-
-2. **WebSocket connection issues**
-   - Check firewall rules
-   - Verify port accessibility
-   - Review rate limiting settings
-
-3. **State synchronization conflicts**
-   - Review conflict resolution strategy
-   - Check agent state format
-   - Monitor sync logs
-
-4. **Performance issues**
-   - Monitor resource usage
-   - Check rate limiting impact
-   - Review database connections
-
-### Health Checks
-
-```bash
-# Service health
-curl http://localhost:9000/health
-
-# Database connectivity
-curl http://localhost:9000/health/db
-
-# Redis connectivity  
-curl http://localhost:9000/health/redis
-
-# External service status
-curl http://localhost:9000/health/external
-```
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Implement changes with tests
-4. Run code quality checks
-5. Submit a pull request
-
-## License
-
-MIT License - see LICENSE file for details.
-
-## Support
-
-- Documentation: [docs/](./docs/)
-- Issues: [GitHub Issues](https://github.com/your-org/opencode-lrs-bridge/issues)
-- Discussions: [GitHub Discussions](https://github.com/your-org/opencode-lrs-bridge/discussions)
+Contributions should include scoped regression tests and evidence of successful checks before merging.

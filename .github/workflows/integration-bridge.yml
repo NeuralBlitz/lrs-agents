@@ -80,3 +80,28 @@ jobs:
 
           echo "Integration Bridge did not become healthy within 60 seconds." >&2
           exit 1
+
+      - name: Verify production Compose contract and Redis outage behavior
+        shell: bash
+        run: |
+          set -euo pipefail
+          export BRIDGE_HOST_PORT=19000
+          export BRIDGE_REDIS_PASSWORD="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          api_key="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+          export SECURITY__API_KEY_SHA256="$(printf %s "$api_key" | sha256sum | cut -d ' ' -f 1)"
+          compose() { docker compose --project-name bridge-ci "$@"; }
+          cleanup() {
+            compose logs --no-color integration-bridge || true
+            compose down --volumes --remove-orphans || true
+          }
+          trap cleanup EXIT
+          compose config --quiet
+          compose up --build --detach --wait --wait-timeout 180
+          url="http://127.0.0.1:19000"
+          curl --fail --silent --max-time 10 "$url/ready"
+          test "$(curl --silent --max-time 10 -o /dev/null -w '%{http_code}' "$url/agents")" = 401
+          curl --fail --silent --max-time 10 -H "X-API-Key: $api_key" "$url/agents"
+          compose stop redis
+          curl --fail --silent --max-time 10 "$url/health"
+          test "$(curl --silent --max-time 20 -o /dev/null -w '%{http_code}' "$url/ready")" = 503
+          test "$(curl --silent --max-time 20 -o /dev/null -w '%{http_code}' "$url/agents")" = 503

@@ -31,7 +31,7 @@ USER app
 HEALTHCHECK --interval=30s --timeout=10s --start-period=10s --retries=3 \
     CMD curl -f http://localhost:9000/health || exit 1
 
-EXPOSE 9000 9001 9090
+EXPOSE 9000
 
 ENV PYTHONPATH=/app/src
 ENV PYTHONUNBUFFERED=1

@@ -103,6 +103,8 @@ def calculate_pragmatic_value(
     reward_error = preferences.get("error", -1.0)
     step_cost = preferences.get("step_cost", -0.1)
 
+    if not all(math.isfinite(v) for v in (reward_success, reward_error, step_cost)):
+        raise ValueError("reward preferences must be finite")
     if not 0.0 <= discount_factor <= 1.0:
         raise ValueError("discount_factor must be between 0 and 1")
 

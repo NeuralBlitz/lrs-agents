@@ -86,8 +86,8 @@ def calculate_total_free_energy(
         >>> # Communication becomes more attractive when social precision is low
     """
     # Environmental Free Energy
-    epistemic = calculate_epistemic_value(policy, registry=None)
-    pragmatic = calculate_pragmatic_value(policy, preferences, registry=None)
+    epistemic = calculate_epistemic_value(policy, registry=None, historical_stats=historical_stats)
+    pragmatic = calculate_pragmatic_value(policy, preferences, registry=None, historical_stats=historical_stats)
     G_env = epistemic - pragmatic
 
     # Social Free Energy

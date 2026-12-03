@@ -101,3 +101,7 @@ Contributions should include scoped regression tests and evidence of successful 
 ## Optional durable local agent registry
 
 Set `DATABASE__AGENT_STATE_PATH` to a writable SQLite file on a local filesystem to opt into transactional, restart-persistent agent CRUD. See [agent storage contract](docs/agent-storage-contract.md). The default remains volatile. SQLite mode deliberately does not perform the legacy best-effort upstream synchronization or propagation on CRUD; the local registry is authoritative for those operations. Execution results remain volatile, and the single-worker deployment constraint remains in effect.
+
+## Optional durable execution records
+
+Set `DATABASE__EXECUTION_STATE_PATH` to an existing writable local directory's SQLite file. Durable execution admission is persisted before dispatch, optional `Idempotency-Key` is scoped to the authenticated principal, and interrupted or ambiguous outcomes become `unknown` without replay. See [execution ledger contract](docs/execution-ledger-contract.md). Volatile mode remains default; the ledger intentionally excludes concurrent service owners and is not a distributed worker queue.

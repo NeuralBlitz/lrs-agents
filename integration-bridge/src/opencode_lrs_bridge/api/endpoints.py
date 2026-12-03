@@ -3,6 +3,8 @@ REST API endpoints for opencode ↔ LRS-Agents integration.
 """
 
 import asyncio
+import math
+import time
 from typing import List, Optional, Dict, Any
 from fastapi import FastAPI, HTTPException, Depends, Query, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -36,7 +38,8 @@ from ..auth.middleware import (
     get_auth_middleware,
     require_permission,
 )
-from fastapi import Depends
+from redis.asyncio import Redis
+from ..auth.security import RateLimiter
 
 logger = structlog.get_logger(__name__)
 
@@ -402,8 +405,26 @@ class ToolExecutor:
 class IntegrationBridgeAPI:
     """Main API application."""
 
-    def __init__(self, config: IntegrationBridgeConfig):
+    def __init__(
+        self, config: IntegrationBridgeConfig, redis_client: Optional[Redis] = None
+    ):
         self.config = config
+        production = config.environment.lower() == "production"
+        if production and not config.security.enable_auth:
+            raise ValueError("Production Integration Bridge requires authentication")
+        backend = config.rate_limit.backend
+        if production and backend == "local":
+            raise ValueError("Production rate limiting requires Redis")
+        use_redis = production or backend == "redis" or redis_client is not None
+        owned_redis = use_redis and redis_client is None
+        if owned_redis:
+            redis_client = Redis.from_url(
+                config.redis.url,
+                max_connections=config.redis.max_connections,
+                socket_timeout=config.redis.socket_timeout,
+                socket_connect_timeout=config.redis.socket_timeout,
+            )
+        self.rate_limiter = RateLimiter(config, redis_client if use_redis else None)
         self.app = FastAPI(
             title="opencode ↔ LRS-Agents Integration Bridge",
             description="Bidirectional API integration service",
@@ -418,6 +439,46 @@ class IntegrationBridgeAPI:
             allow_methods=["*"],
             allow_headers=["*"],
         )
+
+        self.app.state.rate_limiter = self.rate_limiter
+
+        @self.app.middleware("http")
+        async def enforce_rate_budget(request: Request, call_next):
+            # Liveness remains reachable during a quota/backend outage.
+            if request.url.path == "/health":
+                return await call_next(request)
+            # Before authentication, the server-provided peer is the only
+            # usable identity. Do not trust arbitrary inbound identity headers.
+            peer = request.client.host if request.client else "unknown"
+            allowed, budget = await self.rate_limiter.is_allowed(
+                f"http:ip:{peer}"
+            )
+            if not allowed:
+                if budget.get("error"):
+                    return JSONResponse(
+                        status_code=503,
+                        content={"detail": "Rate limit service unavailable"},
+                        headers={"Retry-After": "1"},
+                    )
+                retry = max(1, math.ceil(budget["reset_time"] - time.time()))
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Request rate limit exceeded"},
+                    headers={
+                        "Retry-After": str(retry),
+                        "X-RateLimit-Limit": str(budget["limit"]),
+                        "X-RateLimit-Remaining": "0",
+                    },
+                )
+            response = await call_next(request)
+            response.headers["X-RateLimit-Limit"] = str(budget["limit"])
+            response.headers["X-RateLimit-Remaining"] = str(budget["remaining"])
+            return response
+
+        if owned_redis:
+            @self.app.on_event("shutdown")
+            async def close_rate_limit_backend():
+                await redis_client.aclose()
 
         # Initialize components
         self.auth_middleware = AuthenticationMiddleware(config)
@@ -453,7 +514,9 @@ class IntegrationBridgeAPI:
             )
 
         @self.app.get("/system/info", response_model=SystemInfo)
-        async def get_system_info():
+        async def get_system_info(
+            current_user: Dict[str, Any] = Depends(require_permission("read_state")),
+        ):
             """Get system information."""
             return SystemInfo(
                 version="1.0.0",
@@ -469,6 +532,7 @@ class IntegrationBridgeAPI:
         @self.app.post("/agents", response_model=AgentState)
         async def create_agent(
             request: AgentCreateRequest,
+            current_user: Dict[str, Any] = Depends(require_permission("manage_agents")),
         ):
             """Create new agent."""
             return await self.agent_manager.create_agent(request)

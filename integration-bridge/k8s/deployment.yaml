@@ -3,16 +3,10 @@ kind: Deployment
 metadata:
   name: integration-bridge
   namespace: integration-bridge
-  labels:
-    app: integration-bridge
-    version: v1.0.0
 spec:
-  replicas: 3
+  replicas: 1
   strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 0
+    type: Recreate
   selector:
     matchLabels:
       app: integration-bridge
@@ -20,139 +14,71 @@ spec:
     metadata:
       labels:
         app: integration-bridge
-        version: v1.0.0
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "9090"
-        prometheus.io/path: "/metrics"
     spec:
-      serviceAccountName: integration-bridge
+      automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
         fsGroup: 1000
       containers:
-      - name: integration-bridge
-        image: opencode-lrs-bridge:latest
-        imagePullPolicy: Always
-        ports:
-        - containerPort: 9000
-          name: http
-          protocol: TCP
-        - containerPort: 9001
-          name: websocket
-          protocol: TCP
-        - containerPort: 9090
-          name: metrics
-          protocol: TCP
-        env:
-        - name: ENVIRONMENT
-          value: "production"
-        - name: API_HOST
-          value: "0.0.0.0"
-        - name: API_PORT
-          value: "9000"
-        - name: WS_PORT
-          value: "9001"
-        - name: WORKERS
-          value: "4"
-        - name: DB_URL
-          valueFrom:
-            secretKeyRef:
-              name: integration-bridge-secrets
-              key: database-url
-        - name: REDIS_URL
-          valueFrom:
-            secretKeyRef:
-              name: integration-bridge-secrets
-              key: redis-url
-        - name: SECURITY_ENABLE_MTLS
-          value: "true"
-        - name: SECURITY_CERT_FILE
-          value: "/app/certs/tls.crt"
-        - name: SECURITY_KEY_FILE
-          value: "/app/certs/tls.key"
-        - name: SECURITY_CA_FILE
-          value: "/app/certs/ca.crt"
-        - name: SECURITY_OAUTH_CLIENT_ID
-          valueFrom:
-            secretKeyRef:
-              name: integration-bridge-secrets
-              key: oauth-client-id
-        - name: SECURITY_OAUTH_CLIENT_SECRET
-          valueFrom:
-            secretKeyRef:
-              name: integration-bridge-secrets
-              key: oauth-client-secret
-        - name: OPENCODE_BASE_URL
-          value: "http://opencode-service.integration-bridge.svc.cluster.local:8080"
-        - name: LRS_BASE_URL
-          value: "http://lrs-agents-service.integration-bridge.svc.cluster.local:8000"
-        - name: MONITORING_ENABLE_METRICS
-          value: "true"
-        - name: MONITORING_ENABLE_LOGGING
-          value: "true"
-        - name: MONITORING_LOG_LEVEL
-          value: "INFO"
-        volumeMounts:
-        - name: certs
-          mountPath: /app/certs
-          readOnly: true
-        - name: logs
-          mountPath: /app/logs
-        resources:
-          requests:
-            cpu: 250m
-            memory: 512Mi
-          limits:
-            cpu: 1000m
-            memory: 1Gi
-        livenessProbe:
-          httpGet:
-            path: /health
-            port: 9000
-            scheme: HTTPS
-          initialDelaySeconds: 30
-          periodSeconds: 10
-          timeoutSeconds: 5
-          failureThreshold: 3
-        readinessProbe:
-          httpGet:
-            path: /health
-            port: 9000
-            scheme: HTTPS
-          initialDelaySeconds: 5
-          periodSeconds: 5
-          timeoutSeconds: 3
-          failureThreshold: 3
-        securityContext:
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-          capabilities:
-            drop:
-            - ALL
+        - name: integration-bridge
+          image: opencode-lrs-bridge:local
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 9000
+          env:
+            - name: ENVIRONMENT
+              value: production
+            - name: API_HOST
+              value: "0.0.0.0"
+            - name: API_PORT
+              value: "9000"
+            - name: WORKERS
+              value: "1"
+            - name: SECURITY__ENABLE_AUTH
+              value: "true"
+            - name: SECURITY__ENABLE_MTLS
+              value: "false"
+            - name: RATE_LIMIT__BACKEND
+              value: redis
+            - name: REDIS__URL
+              valueFrom:
+                secretKeyRef:
+                  name: integration-bridge-secrets
+                  key: redis-url
+            - name: SECURITY__API_KEY_SHA256
+              valueFrom:
+                secretKeyRef:
+                  name: integration-bridge-secrets
+                  key: api-key-sha256
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 10
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
       volumes:
-      - name: certs
-        secret:
-          secretName: integration-bridge-tls
-      - name: logs
-        emptyDir: {}
-      nodeSelector:
-        kubernetes.io/os: linux
-      tolerations:
-      - key: "workload"
-        operator: "Equal"
-        value: "integration"
-        effect: "NoSchedule"
-      affinity:
-        podAntiAffinity:
-          preferredDuringSchedulingIgnoredDuringExecution:
-          - weight: 100
-            podAffinityTerm:
-              labelSelector:
-                matchExpressions:
-                - key: app
-                  operator: In
-                  values:
-                  - integration-bridge
-              topologyKey: kubernetes.io/hostname
+        - name: tmp
+          emptyDir: {}

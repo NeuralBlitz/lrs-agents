@@ -130,7 +130,8 @@ class SocialPrecisionTracker:
 
         # Update precision
         precision_params = self.social_precision[other_agent_id]
-        new_precision = precision_params.update(error)
+        precision_params.update(error)
+        new_precision = precision_params.value
 
         # Record in history
         self.action_history[other_agent_id].append(

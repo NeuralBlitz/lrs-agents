@@ -263,19 +263,28 @@ def precision_weighted_selection(
     G_values = [eval.total_G for eval in evaluations]
 
     # Softmax with precision as inverse temperature
-    if temperature <= 0:
-        raise ValueError("temperature must be positive")
+    if not math.isfinite(temperature) or temperature <= 0:
+        raise ValueError("temperature must be finite and positive")
+    if not math.isfinite(precision) or not 0 <= precision <= 1:
+        raise ValueError("precision must be finite and in [0, 1]")
+    if not all(math.isfinite(value) for value in G_values):
+        raise ValueError("Policy free energies must be finite")
 
     # High confidence should consistently exploit the best known policy.
     # Keep stochastic exploration for lower precision or higher temperature.
     if precision >= 0.9 and temperature <= 1.0:
         return min(range(len(evaluations)), key=lambda i: evaluations[i].total_G)
 
-    beta = precision / temperature
-    # Shift logits before exponentiation to prevent overflow for large rewards.
-    logits = [-beta * G for G in G_values]
-    max_logit = max(logits)
-    exp_values = [math.exp(value - max_logit) for value in logits]
+    # Shift energies before scaling to avoid positive overflow.
+    # At zero precision all policies remain equally likely.
+    minimum = min(G_values)
+    if precision == 0:
+        exp_values = [1.0] * len(G_values)
+    else:
+        exp_values = [
+            math.exp(-((G - minimum) / temperature) * precision)
+            for G in G_values
+        ]
     total = sum(exp_values)
 
     probabilities = [e / total for e in exp_values]

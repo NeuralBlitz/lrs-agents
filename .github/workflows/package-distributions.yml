@@ -1,0 +1,43 @@
+name: Distribution verification
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "lrs/**"
+      - "pyproject.toml"
+      - "setup.py"
+      - "README.md"
+      - ".github/workflows/package-distributions.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  distributions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [wheel, sdist]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install build twine
+      - run: python -m build
+      - run: python -m twine check dist/*
+      - name: Install selected distribution
+        env:
+          KIND: ${{ matrix.distribution }}
+        run: |
+          python -m venv /tmp/lrs-dist-venv
+          if [ "$KIND" = wheel ]; then
+            /tmp/lrs-dist-venv/bin/python -m pip install dist/*.whl
+          else
+            /tmp/lrs-dist-venv/bin/python -m pip install dist/*.tar.gz
+          fi
+          /tmp/lrs-dist-venv/bin/python -m pip check
+          cd /tmp
+          /tmp/lrs-dist-venv/bin/python -I -c "import lrs; import lrs.core.precision; import lrs.neuralblitz_integration.messaging"
+          /tmp/lrs-dist-venv/bin/lrs --help

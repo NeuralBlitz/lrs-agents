@@ -3,6 +3,7 @@ Enterprise security features: mTLS, rate limiting, and advanced security.
 """
 
 import asyncio
+import math
 import ssl
 import time
 from typing import Dict, List, Optional, Any, Tuple
@@ -54,8 +55,39 @@ class ClientInfo:
     rate_limit_info: Optional[RateLimitInfo] = None
 
 
+# Atomic Redis sliding-window admission. Redis supplies the clock; a unique
+# member prevents requests at the same timestamp from collapsing into one.
+_RATE_LIMIT_SCRIPT = """
+local clock = redis.call('TIME')
+local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+local window = tonumber(ARGV[1])
+local limit = tonumber(ARGV[2])
+local admit = ARGV[3] == '1'
+redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
+local used = redis.call('ZCARD', KEYS[1])
+local allowed = 0
+if admit and used < limit then
+    redis.call('ZADD', KEYS[1], now, ARGV[4])
+    redis.call('PEXPIRE', KEYS[1], window)
+    used = used + 1
+    allowed = 1
+end
+local first = redis.call('ZRANGE', KEYS[1], 0, 0, 'WITHSCORES')
+local reset = now
+if #first > 0 then
+    reset = tonumber(first[2]) + window
+end
+return {allowed, used, math.ceil(reset / 1000)}
+"""
+
+
 class RateLimiter:
-    """Advanced rate limiting with multiple strategies."""
+    """Per-client sliding-window request budget.
+
+    Redis admission is atomic across workers sharing the same Redis database.
+    The fallback is process-local only and rejects new identities at capacity.
+    Neither backend silently permits requests on errors.
+    """
 
     def __init__(
         self,
@@ -64,136 +96,107 @@ class RateLimiter:
     ):
         self.config = config
         self.redis = redis_client
-        self.local_limits: Dict[str, deque] = defaultdict(lambda: deque(maxlen=1000))
-        self.window_size = 60  # 1 minute window
+        self.local_limits: Dict[str, deque] = {}
+        self.window_size = 60
         self.burst_size = config.rate_limit.burst_size
         self.requests_per_minute = config.rate_limit.requests_per_minute
+        self.max_local_clients = 10000
+        if self.requests_per_minute <= 0:
+            raise ValueError("requests_per_minute must be positive")
+
+    def _result(self, used: int, reset: int) -> Dict[str, Any]:
+        return {
+            "limit": self.requests_per_minute,
+            "used": used,
+            "remaining": max(0, self.requests_per_minute - used),
+            "reset_time": reset,
+        }
+
+    def _unavailable(self) -> Dict[str, Any]:
+        return {
+            "limit": self.requests_per_minute,
+            "used": None,
+            "remaining": 0,
+            "error": "rate_limit_unavailable",
+        }
 
     async def is_allowed(
         self, client_id: str, ip_address: str = "", endpoint: str = ""
     ) -> Tuple[bool, Dict[str, Any]]:
-        """Check if request is allowed based on rate limits."""
+        """Admit at most the configured number of requests per sliding window."""
         try:
-            # Try Redis first if available
-            if self.redis:
-                return await self._check_redis_rate_limit(
-                    client_id, ip_address, endpoint
-                )
+            if self.redis is not None:
+                allowed, info = await self._redis_window(client_id, admit=True)
             else:
-                return await self._check_local_rate_limit(
-                    client_id, ip_address, endpoint
-                )
+                allowed, info = self._local_window(client_id, admit=True)
+            if not allowed:
+                # Aggregate labels avoid unbounded metric cardinality.
+                RATE_LIMIT_HITS.labels(client_id="aggregate").inc()
+            return allowed, info
+        except Exception:
+            logger.exception("Rate limit admission failed")
+            return False, self._unavailable()
 
-        except Exception as e:
-            logger.error("Rate limit check failed", client_id=client_id, error=str(e))
-            # Allow request if rate limiting fails
-            return True, {"remaining": self.requests_per_minute - 1}
-
-    async def _check_redis_rate_limit(
-        self, client_id: str, ip_address: str, endpoint: str
+    async def _redis_window(
+        self, client_id: str, admit: bool
     ) -> Tuple[bool, Dict[str, Any]]:
-        """Check rate limit using Redis."""
-        current_time = time.time()
-        window_start = int(current_time - self.window_size)
+        key = "bridge:rate_limit:v2:" + hashlib.sha256(client_id.encode()).hexdigest()
+        allowed, used, reset = await self.redis.eval(
+            _RATE_LIMIT_SCRIPT,
+            1,
+            key,
+            self.window_size * 1000,
+            self.requests_per_minute,
+            "1" if admit else "0",
+            secrets.token_hex(16),
+        )
+        return bool(allowed), self._result(int(used), int(reset))
 
-        # Use sliding window algorithm
-        key = f"rate_limit:{client_id}"
-
-        # Clean old entries
-        await self.redis.zremrangebyscore(key, 0, window_start)
-
-        # Count current requests
-        current_requests = await self.redis.zcard(key)
-
-        if current_requests >= self.requests_per_minute:
-            RATE_LIMIT_HITS.labels(client_id=client_id).inc()
-            return False, {
-                "limit": self.requests_per_minute,
-                "remaining": 0,
-                "reset_time": int(window_start + self.window_size),
-            }
-
-        # Add current request
-        await self.redis.zadd(key, {str(current_time): current_time})
-        await self.redis.expire(key, self.window_size)
-
-        return True, {
-            "limit": self.requests_per_minute,
-            "remaining": self.requests_per_minute - current_requests - 1,
-            "reset_time": int(window_start + self.window_size),
-        }
-
-    async def _check_local_rate_limit(
-        self, client_id: str, ip_address: str, endpoint: str
+    def _local_window(
+        self, client_id: str, admit: bool
     ) -> Tuple[bool, Dict[str, Any]]:
-        """Check rate limit using local storage."""
-        current_time = time.time()
-        window_start = current_time - self.window_size
+        # No awaits in this critical section: one ASGI event loop cannot
+        # interleave the count and append operations.
+        now = time.monotonic()
+        cutoff = now - self.window_size
+        queue = self.local_limits.get(client_id)
+        if queue is not None:
+            while queue and queue[0] <= cutoff:
+                queue.popleft()
+            if not queue:
+                del self.local_limits[client_id]
+                queue = None
 
-        # Get client's request queue
-        request_times = self.local_limits[client_id]
+        if queue is None and admit:
+            if len(self.local_limits) >= self.max_local_clients:
+                for identity, timestamps in list(self.local_limits.items()):
+                    if not timestamps or timestamps[-1] <= cutoff:
+                        del self.local_limits[identity]
+                if len(self.local_limits) >= self.max_local_clients:
+                    return False, self._unavailable()
+            queue = deque()
+            self.local_limits[client_id] = queue
 
-        # Remove old requests outside the window
-        while request_times and request_times[0] < window_start:
-            request_times.popleft()
-
-        # Check if under limit
-        if len(request_times) >= self.requests_per_minute:
-            RATE_LIMIT_HITS.labels(client_id=client_id).inc()
-            return False, {
-                "limit": self.requests_per_minute,
-                "remaining": 0,
-                "reset_time": int(window_start + self.window_size),
-            }
-
-        # Add current request
-        request_times.append(current_time)
-
-        return True, {
-            "limit": self.requests_per_minute,
-            "remaining": self.requests_per_minute - len(request_times),
-            "reset_time": int(window_start + self.window_size),
-        }
+        allowed = bool(admit and queue is not None and
+                       len(queue) < self.requests_per_minute)
+        if allowed:
+            queue.append(now)
+        used = len(queue) if queue is not None else 0
+        wait = max(0, queue[0] + self.window_size - now) if queue else 0
+        reset = math.ceil(time.time() + wait)
+        return allowed, self._result(used, reset)
 
     async def get_rate_limit_status(self, client_id: str) -> Dict[str, Any]:
-        """Get current rate limit status for a client."""
+        """Read a fresh budget without admitting another request."""
         try:
-            if self.redis:
-                current_time = time.time()
-                window_start = int(current_time - self.window_size)
-                key = f"rate_limit:{client_id}"
-
-                current_requests = await self.redis.zcard(key)
-                return {
-                    "limit": self.requests_per_minute,
-                    "used": current_requests,
-                    "remaining": max(0, self.requests_per_minute - current_requests),
-                    "reset_time": int(window_start + self.window_size),
-                }
+            if self.redis is not None:
+                _, info = await self._redis_window(client_id, admit=False)
             else:
-                request_times = self.local_limits[client_id]
-                current_time = time.time()
-                window_start = current_time - self.window_size
-
-                # Count requests in current window
-                recent_requests = sum(1 for t in request_times if t >= window_start)
-
-                return {
-                    "limit": self.requests_per_minute,
-                    "used": recent_requests,
-                    "remaining": max(0, self.requests_per_minute - recent_requests),
-                    "reset_time": int(window_start + self.window_size),
-                }
-
-        except Exception as e:
-            logger.error(
-                "Failed to get rate limit status", client_id=client_id, error=str(e)
-            )
-            return {
-                "limit": self.requests_per_minute,
-                "used": 0,
-                "remaining": self.requests_per_minute,
-            }
+                _, info = self._local_window(client_id, admit=False)
+            return info
+        except Exception:
+            logger.exception("Rate limit status unavailable")
+            return self._unavailable()
 
 
 class MTLSValidator:
@@ -345,16 +348,13 @@ class SecurityMiddleware:
 
     async def validate_request(self, request: Request) -> Tuple[bool, Dict[str, Any]]:
         """Validate request against all security measures."""
-        client_info = self._extract_client_info(request)
-        validation_result = {
-            "allowed": True,
-            "client_id": client_info["client_id"],
-            "security_checks": {},
-        }
+        validation_result = {"allowed": False, "security_checks": {}}
 
         try:
+            client_info = self._extract_client_info(request)
+            validation_result["client_id"] = client_info.client_id
             # 1. Check IP blocklist
-            if await self._is_ip_blocked(client_info["ip_address"]):
+            if await self._is_ip_blocked(client_info.ip_address):
                 validation_result["allowed"] = False
                 validation_result["security_checks"]["ip_blocked"] = True
                 await self._log_security_event("ip_blocked", client_info, request)
@@ -379,7 +379,7 @@ class SecurityMiddleware:
 
             # 3. Check rate limits
             rate_limit_allowed, rate_limit_info = await self.rate_limiter.is_allowed(
-                client_info["client_id"], client_info["ip_address"], request.url.path
+                client_info.client_id, client_info.ip_address, request.url.path
             )
             validation_result["security_checks"]["rate_limit"] = {
                 "allowed": rate_limit_allowed,
@@ -402,57 +402,34 @@ class SecurityMiddleware:
                 )
 
                 # Rate limit suspicious requests more aggressively
-                if await self._should_block_suspicious_client(client_info["client_id"]):
+                if await self._should_block_suspicious_client(client_info.client_id):
                     validation_result["allowed"] = False
                     return False, validation_result
 
+            validation_result["allowed"] = True
             return True, validation_result
 
-        except Exception as e:
-            logger.error("Security validation failed", error=str(e))
-            # Allow request if security validation fails (fail open)
-            return True, validation_result
+        except Exception:
+            logger.exception("Security validation failed")
+            validation_result["allowed"] = False
+            validation_result["security_checks"]["error"] = "security_unavailable"
+            return False, validation_result
 
     def _extract_client_info(self, request: Request) -> ClientInfo:
         """Extract client information from request."""
-        # Get client ID from various sources
-        client_id = None
-
-        # Try API key first
-        api_key = request.headers.get("X-API-Key")
-        if api_key:
-            client_id = f"api_key:{self._hash_api_key(api_key)}"
-
-        # Try user ID from JWT (would be extracted from auth middleware)
-        if hasattr(request.state, "user_id"):
-            client_id = f"user:{request.state.user_id}"
-
-        # Fallback to IP address
-        if not client_id:
-            ip_address = self._get_client_ip(request)
-            client_id = f"ip:{ip_address}"
-        else:
-            ip_address = self._get_client_ip(request)
-
+        # Do not use unverified API-key headers as quota identities.
+        # request.state.user_id is reserved for trusted authentication code.
+        ip_address = self._get_client_ip(request)
+        user_id = getattr(request.state, "user_id", None)
+        client_id = f"user:{user_id}" if user_id else f"ip:{ip_address}"
         return ClientInfo(
             client_id=client_id,
             ip_address=ip_address,
             user_agent=request.headers.get("User-Agent", ""),
-            api_key=api_key,
         )
 
     def _get_client_ip(self, request: Request) -> str:
-        """Get real client IP address."""
-        # Check for forwarded headers
-        forwarded_for = request.headers.get("X-Forwarded-For")
-        if forwarded_for:
-            return forwarded_for.split(",")[0].strip()
-
-        real_ip = request.headers.get("X-Real-IP")
-        if real_ip:
-            return real_ip
-
-        # Fallback to client IP
+        """Use the server-provided peer address, not raw forwarding headers."""
         return request.client.host if request.client else "unknown"
 
     def _hash_api_key(self, api_key: str) -> str:
@@ -520,7 +497,8 @@ class SecurityMiddleware:
         # Block if more than 50 suspicious requests in 10 minutes
         if recent_count > 50:
             # Block for 1 hour
-            self.blocked_ips[client_id] = current_time + timedelta(hours=1)
+            # Identity-level blocking is not an IP block. The caller
+            # denies this request; do not insert a mismatched key in blocked_ips.
             return True
 
         return False

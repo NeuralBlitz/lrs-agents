@@ -6,6 +6,7 @@ Extends single-agent G to include social uncertainty.
 
 from typing import List, Dict, Any
 import numpy as np
+import math
 
 from lrs.core.free_energy import calculate_epistemic_value, calculate_pragmatic_value
 from lrs.core.lens import ToolLens
@@ -35,6 +36,10 @@ def calculate_social_free_energy(social_precisions: Dict[str, float], weight: fl
         >>> print(G_social)
         0.9  # Dominated by uncertainty about agent_c
     """
+    if not math.isfinite(weight) or weight < 0:
+        raise ValueError("weight must be finite and nonnegative")
+    if any(not math.isfinite(p) or not 0 <= p <= 1 for p in social_precisions.values()):
+        raise ValueError("social precisions must be finite and in [0, 1]")
     if not social_precisions:
         return 0.0
 

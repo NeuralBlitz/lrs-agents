@@ -4,6 +4,7 @@ Circuit breaker implementation for external service resilience.
 
 import asyncio
 import time
+import inspect
 from enum import Enum
 from typing import Dict, Any, Optional, Callable
 from dataclasses import dataclass
@@ -74,13 +75,12 @@ class CircuitBreaker:
                 )
             else:
                 # For sync functions, run in executor
-                loop = asyncio.get_event_loop()
-                result = await loop.run_in_executor(
-                    None,
-                    lambda: asyncio.wait_for(
-                        func(*args, **kwargs), timeout=self.config.monitor_timeout
-                    ),
+                result = await asyncio.wait_for(
+                    asyncio.to_thread(func, *args, **kwargs),
+                    timeout=self.config.monitor_timeout,
                 )
+                if inspect.isawaitable(result):
+                    result = await asyncio.wait_for(result, timeout=self.config.monitor_timeout)
 
             # Success - record metrics
             self._on_success()
@@ -105,7 +105,7 @@ class CircuitBreaker:
         if self.last_failure_time is None:
             return False
 
-        return (time.time() - self.last_failure_time) >= self.config.recovery_timeout
+        return (time.monotonic() - self.last_failure_time) >= self.config.recovery_timeout
 
     def _on_success(self):
         """Handle successful call."""
@@ -123,7 +123,7 @@ class CircuitBreaker:
     def _on_failure(self):
         """Handle failed call."""
         self.total_failures += 1
-        self.last_failure_time = time.time()
+        self.last_failure_time = time.monotonic()
 
         if self.state == CircuitState.CLOSED:
             self.failure_count += 1
@@ -157,6 +157,7 @@ class CircuitBreaker:
 
     def force_open(self):
         """Manually open the circuit (for testing)."""
+        self.last_failure_time = time.monotonic()
         self._open_circuit()
 
     def force_close(self):

@@ -281,7 +281,7 @@ Ensure diversity across the exploration-exploitation spectrum."""
     ) -> List[Dict]:
         """Generate policy proposals using assistant"""
         tool_list = "\n".join([
-            f"- {name}: {tool.get('description', 'No description')}"
+            f"- {name}: {(tool.get('description', 'No description') if isinstance(tool, dict) else getattr(tool, 'description', 'No description'))}"
             for name, tool in tool_registry.items()
         ])
         

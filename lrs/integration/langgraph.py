@@ -521,7 +521,7 @@ def create_monitored_lrs_agent(
         result = original_invoke(input_state, **invoke_kwargs)
 
         # Update tracker with final state
-        tracker.update(result)
+        tracker.track_state(result)
 
         return result
 

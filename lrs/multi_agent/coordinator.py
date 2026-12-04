@@ -98,8 +98,12 @@ class MultiAgentCoordinator:
             >>> print(f"Rounds: {results['total_rounds']}")
             >>> print(f"Messages: {results['total_messages']}")
         """
+        if max_rounds <= 0:
+            raise ValueError("max_rounds must be positive")
         if turn_order is None:
             turn_order = list(self.agents.keys())
+        if not turn_order or len(turn_order) != len(set(turn_order)) or set(turn_order) != set(self.agents):
+            raise ValueError("turn_order must contain each registered agent exactly once")
         
         start_time = time.time()
         total_messages = 0
@@ -161,7 +165,7 @@ class MultiAgentCoordinator:
             
             # Check termination
             all_states = self.shared_state.get_all_states()
-            if all(s.get('completed', False) for s in all_states.values() if s):
+            if all(all_states.get(aid, {}).get('completed', False) for aid in turn_order):
                 break
         
         execution_time = time.time() - start_time

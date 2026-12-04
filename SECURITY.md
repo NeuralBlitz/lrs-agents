@@ -1,21 +1,21 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+## Scope and support
 
-Use this section to tell people about which versions of your project are
-currently being supported with security updates.
+This repository includes the LRS Python package, the Integration Bridge, and NeuralBlitz v50 experiments. Their deployment and validation maturity differs. No version-wide production security certification or guaranteed support period is established.
 
-| Version | Supported          |
-| ------- | ------------------ |
-| 5.1.x   | :white_check_mark: |
-| 5.0.x   | :x:                |
-| 4.0.x   | :white_check_mark: |
-| < 4.0   | :x:                |
+## Reporting a vulnerability
 
-## Reporting a Vulnerability
+Use the repository's [Security advisories](https://github.com/NeuralBlitz/lrs-agents/security/advisories) interface if private reporting is enabled. If it is unavailable, open an issue requesting a private contact channel without disclosing the exploit or sensitive details.
 
-Use this section to tell people how to report a vulnerability.
+Include the affected component, exact revision, reproduction steps, impact, and relevant sanitized logs. Do not post working credentials, personal records, private keys, or weaponized proof-of-concept details publicly. No response-time SLA is promised.
 
-Tell them where to go, how often they can expect to get an update on a
-reported vulnerability, what to expect if the vulnerability is accepted or
-declined, etc.
+## Handling exposed credentials
+
+Treat exposed credentials as compromised. Revoke or rotate them at their issuer; removing them from Git does not invalidate them. Review logs, deployment configuration, forks and cached objects as appropriate. Never include original credentials in remediation commits.
+
+## Deployment boundaries
+
+Authentication, TLS ingress, secret storage, persistence, dependency updates and CI are separate controls. Review the component-specific deployment contracts and known limitations before production use. A merged change or passing CI alone is not certification.
+
+Maintainers should preserve exact-revision evidence and coordinate disclosure through an appropriate private channel.

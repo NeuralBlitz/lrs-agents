@@ -60,6 +60,8 @@ class LRSStateTracker:
         Args:
             max_history: Maximum number of states to keep in history
         """
+        if type(max_history) is not int or max_history <= 0:
+            raise ValueError("max_history must be a positive integer")
         self.max_history = max_history
         self.history: deque = deque(maxlen=max_history)
         self.adaptation_events: List[Dict[str, Any]] = []

@@ -209,7 +209,8 @@ class LRSStateTracker:
         """
         tool_stats = {}
         
-        for snapshot in self.history:
+        # Tool history is cumulative within a tracked execution.
+        for snapshot in list(self.history)[-1:]:
             for entry in snapshot.tool_history:
                 tool_name = entry.get('tool')
                 if not tool_name:

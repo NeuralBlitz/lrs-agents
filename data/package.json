@@ -10,7 +10,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@types/node": "^22.13.11",
+    "@types/node": "^26.6.11",
     "bash-language-server": "^5.6.0",
     "pyright": "^1.1.408",
     "yaml-language-server": "^1.19.2"

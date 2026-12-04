@@ -73,14 +73,14 @@ Traditional AI agents struggle when tools fail - they either give up or require 
 
 - 🧠 Based on Active Inference & Free Energy Principle
 - 📊 Transparent precision tracking
-- 🎯 Optimal exploration-exploitation trade-off
+- 🎯 Precision-weighted exploration and exploitation
 - 🔬 Grounded in neuroscience and Bayesian inference
 
 ### **Engineering status**
 
 - 🧪 Automated tests and coverage reporting are available in GitHub Actions; coverage and production readiness must be established from current CI results rather than an unsupported 95%+ claim
 - 🔌 Integrates with LangChain, OpenAI, AutoGPT
-- 📈 Scales to production (Docker, Kubernetes)
+- 📈 Docker and Kubernetes examples; deployment requires independent validation
 - 📝 Comprehensive documentation
 
 -----
@@ -629,39 +629,9 @@ logger.log_adaptation_event(
 
 -----
 
-## 📈 Performance
+## 📈 Performance and validation
 
-### Speed vs Exhaustive Search
-
-For a problem with 10 tools and depth 3:
-
-```
-Exhaustive Search: 10³ = 1,000 policies, 15.2 seconds
-LRS-Agents (LLM):  5 policies,         0.12 seconds
-
-Speedup: 127x faster ⚡
-Quality: 98% optimal policy found
-```
-
-### Adaptation Speed
-
-```
-Failure Detection:    1-2 steps
-Precision Drop:       0.50 → 0.35 (2 failures)
-Alternative Found:    3-5 steps
-Total Recovery:       5-7 steps vs infinite loop
-
-Success Rate: 94% task completion
-```
-
-### Coverage
-
-```
-Code Coverage:     95%+ (350+ tests)
-Lines of Code:     ~15,000 LOC
-Documentation:     100% API coverage
-Examples:          6 working examples
-```
+Benchmark results must identify a commit, environment, workload, baseline, seeds and raw measurements. No reproducible results are cited here for speedup, recovery rate or coverage. Consult current [CI runs](https://github.com/NeuralBlitz/lrs-agents/actions) for tested coverage and the benchmark suite for experimental methods.
 
 -----
 
@@ -785,7 +755,7 @@ We welcome contributions! See <CONTRIBUTING.md> for guidelines.
 
 ```bash
 # Clone repository
-git clone https://github.com/NeuralBitz/lrs-agents.git
+git clone https://github.com/NeuralBlitz/lrs-agents.git
 cd lrs-agents
 
 # Install in development mode
@@ -821,11 +791,11 @@ make html
 |**Automatic Adaptation**   |✅ Yes              |❌ No              |⚠️ Partial  |⚠️ Partial     |
 |**Principled Exploration** |✅ Yes (Free Energy)|❌ No              |❌ Heuristic|❌ Heuristic   |
 |**Precision Tracking**     |✅ Continuous       |❌ None            |❌ None     |❌ None        |
-|**No Stuck Loops**         |✅ Guaranteed       |❌ Possible        |⚠️ Possible |⚠️ Common      |
+|**No Stuck Loops**         |⚠️ Not guaranteed       |❌ Possible        |⚠️ Possible |⚠️ Common      |
 |**Mathematical Foundation**|✅ Active Inference |❌ None            |⚠️ Prompting|⚠️ Prompting   |
-|**Production Ready**       |✅ Yes              |✅ Yes             |⚠️ Research |⚠️ Experimental|
+|**Production Ready**       |⚠️ Unverified              |✅ Yes             |⚠️ Research |⚠️ Experimental|
 |**Learning from Failures** |✅ Automatic        |❌ Manual          |❌ No       |⚠️ Limited     |
-|**Speed (vs exhaustive)**  |⚡ 100x+            |N/A               |N/A        |N/A           |
+|**Speed (vs exhaustive)**  |Unverified            |N/A               |N/A        |N/A           |
 
 -----
 
@@ -918,7 +888,7 @@ If you use LRS-Agents in your research, please cite:
 
 **Built with ❤️ by the LRS-Agents team**
 
-[Documentation](https://github.com/Neurablitz/lrs-agent) •
+[Documentation](https://github.com/NeuralBlitz/lrs-agents) •
 [Examples](examples/) •
 [Contributing](CONTRIBUTING.md) •
 [License](LICENSE)

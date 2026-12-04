@@ -6,6 +6,7 @@ Tracks confidence in other agents' models via prediction errors on their actions
 
 from typing import Dict, List, Any
 from dataclasses import dataclass
+from copy import deepcopy
 
 from lrs.core.precision import PrecisionParameters
 
@@ -125,6 +126,9 @@ class SocialPrecisionTracker:
         if other_agent_id not in self.social_precision:
             self.register_agent(other_agent_id)
 
+        # Capture the evidence before updating precision.
+        predicted_action = deepcopy(predicted_action)
+        observed_action = deepcopy(observed_action)
         # Calculate social prediction error
         error = self._calculate_social_prediction_error(predicted_action, observed_action)
 
@@ -241,7 +245,7 @@ class SocialPrecisionTracker:
         Returns:
             List of prediction records
         """
-        return self.action_history.get(other_agent_id, [])
+        return deepcopy(self.action_history.get(other_agent_id, []))
 
     def predict_action(self, other_agent_id: str, context: Dict[str, Any]) -> Any:
         """

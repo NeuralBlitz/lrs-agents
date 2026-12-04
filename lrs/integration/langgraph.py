@@ -197,8 +197,10 @@ class LRSGraphBuilder:
         state["adaptation_events"] = []
         state["tool_history"] = []
         state["current_policy_index"] = 0
-        state["belief_state"] = {"goal": goal, "goal_satisfied": False}
-        state["preferences"] = self.preferences
+        state["belief_state"] = {
+            **state.get("belief_state", {}), "goal": goal, "goal_satisfied": False
+        }
+        state["preferences"] = dict(state.get("preferences", self.preferences))
 
         return state
 

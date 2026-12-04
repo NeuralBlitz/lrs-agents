@@ -7,6 +7,7 @@ maintaining Active Inference dynamics for selection and adaptation.
 
 from typing import Dict, List, Optional, Any
 import json
+import math
 import time
 from openai import OpenAI
 
@@ -70,6 +71,10 @@ class OpenAIAssistantLens(ToolLens):
             }
         )
         
+        if not math.isfinite(temperature) or not 0 <= temperature <= 2:
+            raise ValueError("temperature must be finite and between 0 and 2")
+        if not math.isfinite(max_wait) or max_wait <= 0:
+            raise ValueError("max_wait must be finite and positive")
         self.client = client
         self.assistant_id = assistant_id
         self.base_temperature = temperature
@@ -147,7 +152,9 @@ class OpenAIAssistantLens(ToolLens):
     
     def _adapt_temperature(self, precision: float) -> float:
         """Adapt temperature based on precision"""
-        return self.base_temperature * (1.0 / (precision + 0.1))
+        if not math.isfinite(precision) or not 0 <= precision <= 1:
+            raise ValueError("precision must be finite and between 0 and 1")
+        return min(2.0, self.base_temperature / (precision + 0.1))
     
     def _wait_for_completion(self, run_id: str) -> str:
         """Wait for assistant run to complete"""

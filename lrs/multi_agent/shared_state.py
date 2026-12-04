@@ -156,6 +156,10 @@ class SharedWorldState:
         Returns:
             List of history records
         """
+        if limit < 0:
+            raise ValueError("limit must be nonnegative")
+        if limit == 0:
+            return []
         with self._lock:
             history = self._history
             

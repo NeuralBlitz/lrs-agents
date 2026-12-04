@@ -12,9 +12,13 @@ on:
       - "integration-bridge/**"
       - ".github/workflows/integration-bridge.yml"
 
+permissions:
+  contents: read
+
 jobs:
   test-and-container-smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     services:
       redis:
         image: redis:7-alpine
@@ -48,7 +52,16 @@ jobs:
       - name: Run Integration Bridge tests
         env:
           BRIDGE_TEST_REDIS_URL: redis://127.0.0.1:6379/15
-        run: pytest -v
+        run: pytest -v --junitxml=bridge-results.xml
+
+      - name: Preserve test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-bridge-test-results
+          path: integration-bridge/bridge-results.xml
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Build Integration Bridge container
         run: docker build --tag integration-bridge:ci .

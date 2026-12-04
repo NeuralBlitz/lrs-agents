@@ -117,7 +117,7 @@ class LRSGraphBuilder:
         self.llm = llm
         self.registry = registry
         self.use_llm_proposals = use_llm_proposals
-        self.preferences = preferences or {"success": 2.0, "error": -5.0, "execution_time": -0.1}
+        self.preferences = preferences or {"success": 2.0, "error": -5.0, "step_cost": -0.1}
 
         # Initialize hierarchical precision
         if precision_config:

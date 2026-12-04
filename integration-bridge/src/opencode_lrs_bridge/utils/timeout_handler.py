@@ -68,7 +68,11 @@ class CancellationManager:
     ) -> Any:
         """Execute coroutine with cancellation support."""
 
-        # Create task
+        # Duplicate names would overwrite another task and its cleanup handlers.
+        if operation_name in self.active_tasks:
+            if asyncio.iscoroutine(coro):
+                coro.close()
+            raise ValueError(f"Operation already active: {operation_name}")
         task = asyncio.create_task(coro)
         self.active_tasks[operation_name] = task
 
@@ -77,7 +81,7 @@ class CancellationManager:
             self.cancellation_handlers[operation_name] = cleanup_handlers
 
         try:
-            if timeout:
+            if timeout is not None:
                 return await asyncio.wait_for(task, timeout=timeout)
             else:
                 return await task
@@ -98,7 +102,7 @@ class CancellationManager:
 
         finally:
             # Cleanup
-            del self.active_tasks[operation_name]
+            self.active_tasks.pop(operation_name, None)
             if operation_name in self.cancellation_handlers:
                 del self.cancellation_handlers[operation_name]
 

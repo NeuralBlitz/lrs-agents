@@ -55,6 +55,7 @@ class LRSState(TypedDict, total=False):
     # Policy management
     candidate_policies: List[List[ToolLens]]
     policy_evaluations: List[PolicyEvaluation]
+    G_values: Dict[int, float]
     selected_policy: List[ToolLens]
     current_policy_index: int
 

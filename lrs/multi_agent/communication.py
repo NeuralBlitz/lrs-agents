@@ -160,6 +160,7 @@ class CommunicationLens(ToolLens):
                         "type": message.message_type.value,
                         "content": message.content,
                         "timestamp": message.timestamp,
+                        "in_reply_to": message.in_reply_to,
                     }
                 },
             )
@@ -209,6 +210,7 @@ class CommunicationLens(ToolLens):
             message_type=MessageType(msg_data["type"]),
             content=msg_data["content"],
             timestamp=msg_data["timestamp"],
+            in_reply_to=msg_data.get("in_reply_to"),
         )
 
         # Store

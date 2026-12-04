@@ -217,7 +217,11 @@ class ComposedLens(ToolLens):
         self.call_count += 1
         
         # Execute left lens
-        left_result = self.left.get(state)
+        try:
+            left_result = self.left.get(state)
+        except Exception:
+            self.failure_count += 1
+            raise
         
         if not left_result.success:
             # Short-circuit on failure
@@ -225,10 +229,13 @@ class ComposedLens(ToolLens):
             return left_result
         
         # Update state with left's output
-        intermediate_state = self.left.set(state, left_result.value)
-        
-        # Execute right lens
-        right_result = self.right.get(intermediate_state)
+        try:
+            intermediate_state = self.left.set(state, left_result.value)
+            # Execute right lens
+            right_result = self.right.get(intermediate_state)
+        except Exception:
+            self.failure_count += 1
+            raise
         
         if not right_result.success:
             self.failure_count += 1

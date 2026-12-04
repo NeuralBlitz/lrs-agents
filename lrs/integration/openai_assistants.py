@@ -151,9 +151,9 @@ class OpenAIAssistantLens(ToolLens):
     
     def _wait_for_completion(self, run_id: str) -> str:
         """Wait for assistant run to complete"""
-        start_time = time.time()
+        start_time = time.monotonic()
         
-        while time.time() - start_time < self.max_wait:
+        while time.monotonic() - start_time < self.max_wait:
             run = self.client.beta.threads.runs.retrieve(
                 thread_id=self.thread_id,
                 run_id=run_id
@@ -163,15 +163,18 @@ class OpenAIAssistantLens(ToolLens):
                 messages = self.client.beta.threads.messages.list(
                     thread_id=self.thread_id,
                     order='desc',
-                    limit=1
+                    run_id=run_id,
+                    limit=100
                 )
                 
-                if messages.data:
-                    return messages.data[0].content[0].text.value
-                else:
-                    raise ValueError("No messages returned")
+                for message in messages.data:
+                    if message.role == 'assistant' and message.run_id == run_id:
+                        parts = [part.text.value for part in message.content if part.type == 'text']
+                        if parts:
+                            return '\n'.join(parts)
+                raise ValueError("No text returned by completed assistant run")
             
-            elif run.status in ['failed', 'cancelled', 'expired']:
+            elif run.status in ['failed', 'cancelled', 'expired', 'incomplete', 'requires_action']:
                 raise RuntimeError(f"Run failed with status: {run.status}")
             
             time.sleep(1)

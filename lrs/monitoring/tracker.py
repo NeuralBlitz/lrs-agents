@@ -283,7 +283,7 @@ class LRSStateTracker:
             'adaptation_events': self.adaptation_events
         }
         
-        with open(filepath, 'w') as f:
+        with open(filepath, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2)
     
     def clear(self):

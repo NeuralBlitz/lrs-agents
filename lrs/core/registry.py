@@ -6,6 +6,7 @@ alternative tools based on schema compatibility.
 """
 
 from typing import Dict, List, Optional, Any
+import math
 from lrs.core.lens import ToolLens
 
 
@@ -185,6 +186,8 @@ class ToolRegistry:
         Examples:
             >>> registry.update_statistics("api_tool", success=True, prediction_error=0.1)
         """
+        if not math.isfinite(prediction_error) or not 0 <= prediction_error <= 1:
+            raise ValueError("prediction_error must be finite and between 0 and 1")
         if tool_name not in self.statistics:
             self.statistics[tool_name] = {
                 "success_rate": 0.5,
@@ -213,9 +216,9 @@ class ToolRegistry:
         # Update variance (Welford's online algorithm)
         if n > 1:
             old_var = stats["error_variance"]
-            stats["error_variance"] = old_var + (prediction_error - old_avg) * (
-                prediction_error - new_avg
-            )
+            stats["error_variance"] = max(0.0, (
+                old_var * (n - 1) + (prediction_error - old_avg) * (prediction_error - new_avg)
+            ) / n)
 
     def get_statistics(self, tool_name: str) -> Optional[Dict[str, Any]]:
         """

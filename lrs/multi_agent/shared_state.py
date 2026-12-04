@@ -7,6 +7,7 @@ Provides a common observable state that all agents can read and update.
 from typing import Dict, Any, List, Optional
 from datetime import datetime
 from threading import Lock
+from copy import deepcopy
 import json
 
 
@@ -60,14 +61,14 @@ class SharedWorldState:
                 self._state[agent_id] = {}
             
             # Merge updates
-            self._state[agent_id].update(updates)
+            self._state[agent_id].update(deepcopy(updates))
             self._state[agent_id]['last_update'] = datetime.now().isoformat()
             
             # Record in history
             self._history.append({
                 'timestamp': datetime.now().isoformat(),
                 'agent_id': agent_id,
-                'updates': updates.copy()
+                'updates': deepcopy(updates)
             })
             
             # Notify subscribers
@@ -84,7 +85,7 @@ class SharedWorldState:
             Agent's state dict or None
         """
         with self._lock:
-            return self._state.get(agent_id, {}).copy()
+            return deepcopy(self._state.get(agent_id, {}))
     
     def get_all_states(self) -> Dict[str, Dict[str, Any]]:
         """
@@ -95,7 +96,7 @@ class SharedWorldState:
         """
         with self._lock:
             return {
-                agent_id: state.copy()
+                agent_id: deepcopy(state)
                 for agent_id, state in self._state.items()
             }
     
@@ -161,7 +162,7 @@ class SharedWorldState:
             if agent_id:
                 history = [h for h in history if h['agent_id'] == agent_id]
             
-            return history[-limit:]
+            return deepcopy(history[-limit:])
     
     def export_state(self, filepath: str):
         """

@@ -51,6 +51,10 @@ class MultiAgentCoordinator:
             agent_id: Unique agent identifier
             agent: LRS agent instance
         """
+        if not isinstance(agent_id, str) or not agent_id.strip() or agent_id == "coordinator":
+            raise ValueError("agent_id must be nonempty and not reserved")
+        if agent_id in self.agents:
+            raise ValueError(f"agent already registered: {agent_id}")
         self.agents[agent_id] = agent
         
         # Create social precision tracker

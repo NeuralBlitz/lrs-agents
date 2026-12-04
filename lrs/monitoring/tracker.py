@@ -63,6 +63,8 @@ class LRSStateTracker:
         """
         if max_history < 1:
             raise ValueError("max_history must be positive")
+        if type(max_history) is not int or max_history <= 0:
+            raise ValueError("max_history must be a positive integer")
         self.max_history = max_history
         self.history: deque = deque(maxlen=max_history)
         self.adaptation_events: List[Dict[str, Any]] = []
@@ -286,7 +288,7 @@ class LRSStateTracker:
             'adaptation_events': self.adaptation_events
         }
         
-        with open(filepath, 'w') as f:
+        with open(filepath, 'w', encoding='utf-8') as f:
             json.dump(data, f, indent=2)
     
     def clear(self):

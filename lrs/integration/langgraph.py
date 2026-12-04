@@ -55,6 +55,7 @@ class LRSState(TypedDict, total=False):
     # Policy management
     candidate_policies: List[List[ToolLens]]
     policy_evaluations: List[PolicyEvaluation]
+    G_values: Dict[int, float]
     selected_policy: List[ToolLens]
     current_policy_index: int
 
@@ -67,6 +68,7 @@ class LRSState(TypedDict, total=False):
 
     # Adaptation tracking
     adaptation_count: int
+    max_iterations: int
     adaptation_events: List[Dict[str, Any]]
 
     # Goal and preferences
@@ -183,6 +185,10 @@ class LRSGraphBuilder:
             goal = "No goal specified"
 
         # Initialize state
+        budget = state.get("max_iterations", 50)
+        if type(budget) is not int or budget <= 0:
+            raise ValueError("max_iterations must be a positive integer")
+        state["max_iterations"] = budget
         state["goal"] = goal
         state["precision"] = self.hp.get_all()
         state["precision_history"] = [self.hp.get_all()]
@@ -221,20 +227,28 @@ class LRSGraphBuilder:
 
         TODO: Replace with LLM-guided generation for production.
         """
+        if max_depth <= 0:
+            raise ValueError("max_depth must be positive")
+        tools = list(self.registry.tools.values())
+        if not tools:
+            raise ValueError("Cannot generate policies without registered tools")
+        # Breadth-first enumeration ensures shorter policies are available.
+        max_candidates = 256
         policies = []
-
-        def build_tree(current: List[ToolLens], depth: int):
-            if depth == 0:
-                if current:
-                    policies.append(current)
-                return
-
-            for tool in self.registry.tools.values():
-                # Avoid immediate repetition
-                if not current or tool != current[-1]:
-                    build_tree(current + [tool], depth - 1)
-
-        build_tree([], max_depth)
+        frontier = [[]]
+        for _ in range(max_depth):
+            next_frontier = []
+            for current in frontier:
+                for tool in tools:
+                    if not current or tool != current[-1]:
+                        candidate = current + [tool]
+                        policies.append(candidate)
+                        next_frontier.append(candidate)
+                        if len(policies) >= max_candidates:
+                            return policies
+            frontier = next_frontier
+            if not frontier:
+                break
         return policies
 
     def _evaluate_free_energy(self, state: LRSState) -> LRSState:
@@ -401,6 +415,9 @@ class LRSGraphBuilder:
         # Check for goal satisfaction
         if state["belief_state"].get("goal_satisfied", False):
             return "success"
+
+        if len(state.get("tool_history", [])) >= state.get("max_iterations", 50):
+            return "fail"
 
         # Check for systemic failure (all levels have very low precision)
         precision = state.get("precision") or self.hp.get_all()

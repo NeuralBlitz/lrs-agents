@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from typing import Dict
+import math
 
 
 @dataclass
@@ -30,6 +31,14 @@ class PrecisionParameters:
     gain_learning_rate: float = 0.1
     loss_learning_rate: float = 0.2
     adaptation_threshold: float = 0.4
+
+    def __post_init__(self):
+        if not all(math.isfinite(x) and x > 0 for x in (self.alpha, self.beta)):
+            raise ValueError("Beta parameters must be positive and finite")
+        if not all(math.isfinite(x) and x >= 0 for x in (self.gain_learning_rate, self.loss_learning_rate)):
+            raise ValueError("Learning rates must be nonnegative and finite")
+        if not 0 <= self.adaptation_threshold <= 1:
+            raise ValueError("Adaptation threshold must be in [0, 1]")
 
     @property
     def value(self) -> float:
@@ -69,12 +78,17 @@ class PrecisionParameters:
             >>> precision.update(0.1)  # Success
             >>> precision.update(0.9)  # Failure
         """
+        if not math.isfinite(prediction_error) or not 0 <= prediction_error <= 1:
+            raise ValueError("Prediction error must be finite and in [0, 1]")
         # Inverse error = success signal
         inverse_error = 1.0 - prediction_error
 
         # Asymmetric updates
-        self.alpha += self.gain_learning_rate * inverse_error
-        self.beta += self.loss_learning_rate * prediction_error
+        alpha = self.alpha + self.gain_learning_rate * inverse_error
+        beta = self.beta + self.loss_learning_rate * prediction_error
+        if not math.isfinite(alpha + beta):
+            raise ValueError("Precision update exceeds finite range")
+        self.alpha, self.beta = alpha, beta
 
     def should_adapt(self) -> bool:
         """

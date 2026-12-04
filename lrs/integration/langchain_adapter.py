@@ -5,6 +5,7 @@ import time
 import platform
 import threading
 import inspect
+import math
 
 from langchain.tools import BaseTool
 
@@ -61,6 +62,8 @@ class LangChainToolLens(ToolLens):
         error_fn: Optional[Callable] = None
     ):
         """Initialize LangChain tool wrapper."""
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout must be finite and positive")
         input_schema = _extract_input_schema(tool)
         output_schema = _extract_output_schema(tool)
         
@@ -108,8 +111,9 @@ class LangChainToolLens(ToolLens):
         
         try:
             # Platform-specific timeout handling
-            if platform.system() == 'Windows':
-                # Windows doesn't support SIGALRM - use threading
+            if platform.system() == 'Windows' or threading.current_thread() is not threading.main_thread():
+                # Signals are unavailable on Windows and outside the main thread.
+                # A timed-out thread may still finish its external side effects.
                 result_container = {'result': None, 'error': None}
                 
                 def target():
@@ -147,12 +151,12 @@ class LangChainToolLens(ToolLens):
                     raise TimeoutError(f"Timeout after {self.timeout}s")
                 
                 old_handler = signal.signal(signal.SIGALRM, timeout_handler)
-                signal.alarm(int(self.timeout))
+                signal.setitimer(signal.ITIMER_REAL, self.timeout)
                 
                 try:
                     tool_result = self._invoke_tool(state)
                 finally:
-                    signal.alarm(0)
+                    signal.setitimer(signal.ITIMER_REAL, 0)
                     signal.signal(signal.SIGALRM, old_handler)
             
             # Success

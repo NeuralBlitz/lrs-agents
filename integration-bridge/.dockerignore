@@ -1,0 +1,15 @@
+**
+!Dockerfile
+!pyproject.toml
+!README.md
+!src/
+!src/opencode_lrs_bridge/
+!src/opencode_lrs_bridge/**
+**/__pycache__/
+**/*.pyc
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+!docker/
+!docker/entrypoint.sh

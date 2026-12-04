@@ -261,6 +261,7 @@ class LRSGraphBuilder:
                 policy=policy,
                 registry=self.registry,
                 preferences=state.get("preferences", self.preferences),
+                precision=(state.get("precision") or self.hp.get_all())["planning"],
             )
             evaluations.append(
                 PolicyEvaluation(

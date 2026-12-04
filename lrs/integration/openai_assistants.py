@@ -182,12 +182,10 @@ class OpenAIAssistantLens(ToolLens):
         """Parse assistant response into structured proposals"""
         try:
             data = json.loads(response)
-            if isinstance(data, dict) and 'proposals' in data:
-                return data['proposals']
-            elif isinstance(data, list):
-                return data
-            else:
-                raise ValueError("Unexpected response format")
+            proposals = data.get('proposals') if isinstance(data, dict) else data
+            if not isinstance(proposals, list) or any(not isinstance(p, dict) for p in proposals):
+                raise ValueError("Expected a list of proposal objects")
+            return proposals
         except json.JSONDecodeError:
             return [{
                 'policy_id': 1,

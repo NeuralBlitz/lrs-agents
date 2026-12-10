@@ -115,7 +115,10 @@ def calculate_pragmatic_value(
         tool_name = getattr(tool, "name", None)
         stats = (historical_stats or {}).get(tool_name, {})
         p_success = stats.get("success_rate", getattr(tool, "success_rate", 0.5))
-        p_success = max(0.0, min(1.0, float(p_success)))
+        p_success = float(p_success)
+        if not math.isfinite(p_success):
+            raise ValueError("success probability must be finite")
+        p_success = max(0.0, min(1.0, p_success))
 
         # Expected reward for this step
         expected_reward = p_success * reward_success + (1 - p_success) * reward_error + step_cost

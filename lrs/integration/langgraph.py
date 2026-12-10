@@ -485,7 +485,7 @@ def create_lrs_agent(
         registry.register(tool)
 
     # Build graph
-    builder = LRSGraphBuilder(llm=llm, registry=registry, preferences=preferences)
+    builder = LRSGraphBuilder(llm=llm, registry=registry, preferences=preferences, **kwargs)
 
     return builder.build()
 

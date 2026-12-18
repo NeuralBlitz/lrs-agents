@@ -499,7 +499,7 @@ Automated backups:
 
 Schedule with cron:
 
-.. code-block:: cron
+.. code-block:: text
 
    # Daily backups at 2 AM
    0 2 * * * /path/to/backup.sh

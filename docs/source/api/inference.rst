@@ -15,6 +15,7 @@ Classes
 ^^^^^^^
 
 .. autoclass:: lrs.inference.prompts.PromptContext
+   :no-index:
    :members:
    :show-inheritance:
 
@@ -30,6 +31,7 @@ Classes
    * **tool_history** (List[dict]): Execution history
 
 .. autoclass:: lrs.inference.prompts.StrategyMode
+   :no-index:
    :members:
    :show-inheritance:
 
@@ -40,6 +42,7 @@ Classes
    * **BALANCED**: Medium precision → Balance both
 
 .. autoclass:: lrs.inference.prompts.MetaCognitivePrompter
+   :no-index:
    :members:
    :special-members: __init__
    :show-inheritance:
@@ -49,6 +52,7 @@ Classes
    **Methods:**
 
    .. automethod:: generate_prompt
+      :no-index:
 
    **Example:**
 
@@ -82,6 +86,7 @@ Classes
 ^^^^^^^
 
 .. autoclass:: lrs.inference.llm_policy_generator.PolicyProposal
+   :no-index:
    :members:
    :show-inheritance:
 
@@ -98,6 +103,7 @@ Classes
    * **failure_modes** (List[str]): Potential failure scenarios
 
 .. autoclass:: lrs.inference.llm_policy_generator.PolicyProposalSet
+   :no-index:
    :members:
    :show-inheritance:
 
@@ -110,6 +116,7 @@ Classes
    * **known_unknowns** (List[str]): What the LLM doesn't know
 
 .. autoclass:: lrs.inference.llm_policy_generator.LLMPolicyGenerator
+   :no-index:
    :members:
    :special-members: __init__
    :show-inheritance:
@@ -119,6 +126,7 @@ Classes
    **Methods:**
 
    .. automethod:: generate_proposals
+      :no-index:
 
    **Temperature Adaptation:**
 
@@ -153,6 +161,7 @@ Functions
 ^^^^^^^^^
 
 .. autofunction:: lrs.inference.llm_policy_generator.create_mock_generator
+   :no-index:
 
    Create mock generator for testing (doesn't require API key).
 
@@ -168,6 +177,7 @@ Classes
 ^^^^^^^
 
 .. autoclass:: lrs.inference.evaluator.HybridGEvaluator
+   :no-index:
    :members:
    :special-members: __init__
    :show-inheritance:
@@ -185,7 +195,9 @@ Classes
    **Methods:**
 
    .. automethod:: evaluate_hybrid
+      :no-index:
    .. automethod:: evaluate_all
+      :no-index:
 
    **Example:**
 
@@ -213,6 +225,7 @@ Functions
 ^^^^^^^^^
 
 .. autofunction:: lrs.inference.evaluator.compare_math_vs_llm
+   :no-index:
 
    Debug utility to compare mathematical vs LLM G values.
 

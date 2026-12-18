@@ -15,6 +15,7 @@ Classes
 ^^^^^^^
 
 .. autoclass:: lrs.integration.langgraph.LRSGraphBuilder
+   :no-index:
    :members:
    :special-members: __init__
    :show-inheritance:
@@ -24,6 +25,7 @@ Classes
    **Methods:**
 
    .. automethod:: build
+      :no-index:
 
    **Example:**
 
@@ -52,6 +54,7 @@ TypedDicts
 ^^^^^^^^^^
 
 .. autoclass:: lrs.integration.langgraph.LRSState
+   :no-index:
    :members:
    :show-inheritance:
 
@@ -61,6 +64,7 @@ Functions
 ^^^^^^^^^
 
 .. autofunction:: lrs.integration.langgraph.create_lrs_agent
+   :no-index:
 
    Convenience function to create a complete LRS agent.
 
@@ -83,6 +87,7 @@ Classes
 ^^^^^^^
 
 .. autoclass:: lrs.integration.langchain_adapter.LangChainToolLens
+   :no-index:
    :members:
    :special-members: __init__
    :show-inheritance:
@@ -92,7 +97,9 @@ Classes
    **Methods:**
 
    .. automethod:: get
+      :no-index:
    .. automethod:: set
+      :no-index:
 
    **Example:**
 
@@ -115,6 +122,7 @@ Functions
 ^^^^^^^^^
 
 .. autofunction:: lrs.integration.langchain_adapter.wrap_langchain_tool
+   :no-index:
 
    Convenience wrapper for LangChain tools.
 
@@ -130,6 +138,7 @@ Classes
 ^^^^^^^
 
 .. autoclass:: lrs.integration.openai_assistants.OpenAIAssistantLens
+   :no-index:
    :members:
    :special-members: __init__
    :show-inheritance:
@@ -137,6 +146,7 @@ Classes
    Wraps OpenAI Assistant as ToolLens for policy generation.
 
 .. autoclass:: lrs.integration.openai_assistants.OpenAIAssistantPolicyGenerator
+   :no-index:
    :members:
    :special-members: __init__
    :show-inheritance:
@@ -166,6 +176,7 @@ Functions
 ^^^^^^^^^
 
 .. autofunction:: lrs.integration.openai_assistants.create_openai_lrs_agent
+   :no-index:
 
    Create complete LRS agent powered by OpenAI Assistants.
 
@@ -181,6 +192,7 @@ Classes
 ^^^^^^^
 
 .. autoclass:: lrs.integration.autogpt_adapter.AutoGPTCommand
+   :no-index:
    :members:
    :special-members: __init__
    :show-inheritance:
@@ -188,6 +200,7 @@ Classes
    Wraps AutoGPT command function as ToolLens.
 
 .. autoclass:: lrs.integration.autogpt_adapter.LRSAutoGPTAgent
+   :no-index:
    :members:
    :special-members: __init__
    :show-inheritance:
@@ -197,6 +210,7 @@ Classes
    **Methods:**
 
    .. automethod:: run
+      :no-index:
 
    **Example:**
 
@@ -222,6 +236,7 @@ Functions
 ^^^^^^^^^
 
 .. autofunction:: lrs.integration.autogpt_adapter.convert_autogpt_to_lrs
+   :no-index:
 
    Convert AutoGPT configuration to LRS-compatible format.
 

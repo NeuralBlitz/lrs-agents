@@ -14,11 +14,10 @@ Usage:
     result = agent.invoke({"messages": [{"role": "user", "content": "Task"}]})
 """
 
-from typing import Dict, List, Annotated, Literal, Optional, Any, TYPE_CHECKING
+from typing import Dict, List, Literal, Optional, Any, TYPE_CHECKING
 from typing_extensions import TypedDict
 from langgraph.graph import StateGraph, END
 from datetime import datetime
-import operator
 
 from lrs.core.precision import HierarchicalPrecision, PrecisionParameters
 from lrs.core.free_energy import (
@@ -46,7 +45,7 @@ class LRSState(TypedDict, total=False):
     """
 
     # Standard LangGraph fields
-    messages: Annotated[List[Dict[str, Any]], operator.add]
+    messages: List[Dict[str, Any]]
 
     # Precision tracking
     precision: Dict[str, float]
@@ -60,7 +59,7 @@ class LRSState(TypedDict, total=False):
     current_policy_index: int
 
     # Execution tracking
-    tool_history: Annotated[List[Dict[str, Any]], operator.add]
+    tool_history: List[Dict[str, Any]]
 
     # Hierarchical state
     current_hbn_level: Literal["abstract", "planning", "execution"]

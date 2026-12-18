@@ -7,6 +7,7 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 import json
+from copy import deepcopy
 
 
 @dataclass
@@ -60,6 +61,8 @@ class LRSStateTracker:
         Args:
             max_history: Maximum number of states to keep in history
         """
+        if max_history < 1:
+            raise ValueError("max_history must be positive")
         if type(max_history) is not int or max_history <= 0:
             raise ValueError("max_history must be a positive integer")
         self.max_history = max_history
@@ -97,11 +100,11 @@ class LRSStateTracker:
         # Create snapshot
         snapshot = StateSnapshot(
             timestamp=datetime.now(),
-            precision=precision.copy(),
+            precision=deepcopy(precision),
             prediction_errors=recent_errors,
-            tool_history=tool_history.copy(),
+            tool_history=deepcopy(tool_history),
             adaptation_count=adaptation_count,
-            belief_state=belief_state.copy()
+            belief_state=deepcopy(belief_state)
         )
         
         # Add to history
@@ -140,7 +143,7 @@ class LRSStateTracker:
             'adaptation_number': state.get('adaptation_count', 0)
         }
         
-        self.adaptation_events.append(event)
+        self.adaptation_events.append(deepcopy(event))
     
     def get_precision_trajectory(self, level: str = 'execution') -> List[float]:
         """
@@ -195,7 +198,7 @@ class LRSStateTracker:
         Returns:
             List of adaptation event dicts
         """
-        return self.adaptation_events.copy()
+        return deepcopy(self.adaptation_events)
     
     def get_tool_usage_stats(self) -> Dict[str, Dict[str, Any]]:
         """
@@ -257,7 +260,7 @@ class LRSStateTracker:
             Latest StateSnapshot or None if no history
         """
         if self.history:
-            return self.history[-1]
+            return deepcopy(self.history[-1])
         return None
     
     def export_history(self, filepath: str):
@@ -326,6 +329,6 @@ class LRSStateTracker:
             'total_steps': len(self.history),
             'total_adaptations': len(self.adaptation_events),
             'avg_precision': avg_precision,
-            'final_precision': self.history[-1].precision,
+            'final_precision': deepcopy(self.history[-1].precision),
             'tool_usage': self.get_tool_usage_stats()
         }

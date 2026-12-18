@@ -12,7 +12,7 @@ langchain-community>=0.0.20
 langgraph>=0.0.20
 pydantic>=2.5.0
 typing-extensions>=4.9.0
-numpy>=1.24.0
+numpy>=2.5.5
 scipy>=1.11.0
 
 # Testing (required by lrs code imports)
